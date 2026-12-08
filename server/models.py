@@ -183,6 +183,27 @@ class HubbleFlow(db.Model):
     count = db.Column(db.Integer, nullable=False)
 
 
+class ProfileScanJob(db.Model):
+    """A profile-then-scan job (profile_scan.py): find the roles of a capture
+    or of the live network, then Nmap-scan the IPs that have one."""
+
+    __tablename__ = "profile_scan_jobs"
+    id = db.Column(db.String(36), primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    # pending -> profiling -> scanning -> completed | failed
+    status = db.Column(db.String(16), nullable=False)
+    source = db.Column(db.String(8), nullable=False)  # "pcap" | "live"
+    pcap_id = db.Column(db.String(36))
+    profile = db.Column(db.String(8), nullable=False)  # nmap profile: fast | deep | vuln
+    request = db.Column(db.JSON)  # the filters the job was started with
+    targets = db.Column(db.JSON)  # IPs sent to Nmap
+    result = db.Column(db.JSON)   # the unified per-IP result, once completed
+    warnings = db.Column(db.JSON)
+    error = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, nullable=False)
+    updated_at = db.Column(db.DateTime, nullable=False)
+
+
 # ==========================================
 # LEGACY: MANUAL ANALYSIS MODELS
 # ==========================================

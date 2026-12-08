@@ -52,10 +52,19 @@
 <ol class="steps">
   <li>On <em>Analyze</em>, choose a <code>.pcap</code> file and press <em>Analyse</em>. Files must have the <code>.pcap</code> extension (pcapng content is fine). At most 5 uploads per minute.</li>
   <li>PENM stores the file, counts packets and conversations, assigns a role to every IP address, extracts UE identities (IMSI, 5G-TMSI, PDU session, UE address) and builds privacy records. A large capture (hundreds of thousands of packets) takes about 20 seconds.</li>
-  <li>The page shows the <em>Total Packets</em> and, when the capture has host data, the <a href="#privacy">privacy panel</a>.</li>
-  <li><em>Save Roles as JSON</em> / <em>as CSV</em> download the role summary. <em>Clear cached results</em> forgets the last result kept in your browser.</li>
+  <li>The page shows everything found, in sections:
+    <ul>
+      <li><strong>Summary</strong>: packets, size, duration, start time, number of IP addresses, how many have a role, subscribers, and the most common protocols.</li>
+      <li><strong>Roles &amp; traffic per IP</strong>: role, confidence and the pod behind it (on a Kubernetes testbed). Open a row for the reasoning, the protocol stacks the IP sent and, after a scan, its open ports. Filter by role (and by namespace).</li>
+      <li><strong>Conversations</strong>: the graph of who talked to whom.</li>
+      <li><strong>Subscribers &amp; privacy</strong>: one row per subscriber (IMSI/SUPI, 5G-TMSI, PDU sessions, UE address). Identifiers are masked; <em>Show identifiers</em> reveals them. Below it, the <a href="#privacy">privacy panel</a>.</li>
+      <li><strong>Behaviour clusters</strong>: IPs grouped by how they behave, with the suggested number of clusters. Each run is also saved in <a href="#history">History</a>.</li>
+    </ul>
+    The protocol stacks and clusters load after the rest; each section shows its own progress, and its own error with <em>Retry</em> if it fails.</li>
+  <li><em>Profile &amp; Scan</em> opens a dialog: choose the Nmap profile and which roles to scan (every role except Unidentified is ticked; untick UE and External/DN unless you may probe them), then <em>Start scan</em>. The sensor scans those IPs (a deep scan of a few hosts takes a minute or two); the roles table then shows open ports and CVEs per IP. Only one scan runs at a time.</li>
+  <li><em>Roles (JSON/CSV)</em> download the role summary; after a scan, <em>Roles + scan (JSON/CSV)</em> download the unified result (CSV: one row per IP). <em>Clear cached results</em> forgets the last result kept in your browser.</li>
 </ol>
-<p>The role table, reasoning and network graph for this file are in <a href="#history">History</a> (<em>View Results</em>) and on the <a href="#clustering">Clustering</a> page (<em>Open in Clustering</em>).</p>
+<p>The same role table is in <a href="#history">History</a> (<em>View Results</em>), and the file can be opened on the <a href="#clustering">Clustering</a> page (<em>Open in Clustering</em>).</p>
 <div class="note"><p>If part of the analysis failed while the rest worked (for example the UE extraction), a yellow box lists what is missing. The rest of the result is still valid.</p></div>
 
 <h3 id="privacy">Privacy panel</h3>

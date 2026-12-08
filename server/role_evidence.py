@@ -69,6 +69,13 @@ class IpEvidence:
     ngap_ue_assoc: int = 0      # RAN-side packets carrying a RAN_UE_NGAP_ID
     e2_ric_side: int = 0        # E2AP endpoint owning SCTP 36421/36422
     e2_node_side: int = 0
+    # SCTP chunks of any kind (heartbeats, handshake, SACKs) on the NGAP or
+    # E2AP port. An idle association after its setup carries only heartbeats,
+    # so these show the roles when no NGAP/E2AP message is in the capture.
+    sctp_ngap_listener: int = 0  # owns SCTP 38412
+    sctp_ngap_peer: int = 0
+    sctp_e2_listener: int = 0    # owns SCTP 36421/36422
+    sctp_e2_peer: int = 0
     pfcp_smf_side: int = 0      # sender of CP-only / receiver of UP-only msgs
     pfcp_upf_side: int = 0
     pfcp_peer: int = 0          # heartbeat/association only — side unknown
@@ -357,6 +364,16 @@ def _parse_line(line: str, obs: PcapObservations) -> None:
     sctp_dst = set(tokens(parts[4]))
     udp_ports = set(tokens(parts[5])) | set(tokens(parts[6]))
     tcp_dst = tokens(parts[7])
+
+    # --- SCTP associations on the NGAP / E2AP ports, any chunk ---
+    if NGAP_PORT in sctp_ports:
+        listener, peer = (dst_ev, src_ev) if NGAP_PORT in sctp_dst else (src_ev, dst_ev)
+        listener.sctp_ngap_listener += 1
+        peer.sctp_ngap_peer += 1
+    elif E2AP_PORTS & sctp_ports:
+        listener, peer = (dst_ev, src_ev) if (E2AP_PORTS & sctp_dst) else (src_ev, dst_ev)
+        listener.sctp_e2_listener += 1
+        peer.sctp_e2_peer += 1
 
     # --- NGAP: the owner of SCTP 38412 is the AMF ---
     # (NGAP also appears embedded in SBI multipart bodies over TCP; the

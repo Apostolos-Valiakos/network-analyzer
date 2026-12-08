@@ -57,7 +57,7 @@ logger = logging.getLogger(__name__)
 
 # Bump on any change to the collector or rule table: cached IpRole rows
 # stamped with an older version are discarded and the pcap re-analyzed.
-ROLE_ENGINE_VERSION = "2.2.0"
+ROLE_ENGINE_VERSION = "2.3.0"
 
 
 @dataclass
@@ -176,6 +176,41 @@ def _rule_e2node(e, obs):
         return ("E2_NODE", 0.95, f"Initiates E2AP toward the RIC ({e.e2_node_side} pkts)")
 
 
+# An SCTP association on the NGAP / E2AP port with no NGAP / E2AP message in
+# the capture: the setup happened before the capture started, and an idle
+# association only exchanges heartbeats. The well-known port still tells the
+# sides apart, with less certainty than the messages themselves.
+_SCTP_ONLY_CONFIDENCE = 0.70
+
+
+def _rule_amf_sctp(e, obs):
+    if e.sctp_ngap_listener and not e.ngap_amf_side:
+        return ("AMF", _SCTP_ONLY_CONFIDENCE,
+                f"Owns SCTP {NGAP_PORT} (NGAP) in an association with no NGAP messages in the "
+                f"capture ({e.sctp_ngap_listener} pkts, heartbeats/handshake only)")
+
+
+def _rule_gnb_sctp(e, obs):
+    if e.sctp_ngap_peer and not e.ngap_ran_side:
+        return ("gNB", _SCTP_ONLY_CONFIDENCE,
+                f"SCTP association toward AMF:{NGAP_PORT} (NGAP) with no NGAP messages in the "
+                f"capture ({e.sctp_ngap_peer} pkts, heartbeats/handshake only)")
+
+
+def _rule_ric_sctp(e, obs):
+    if e.sctp_e2_listener and not e.e2_ric_side:
+        return ("NEAR_RT_RIC", _SCTP_ONLY_CONFIDENCE,
+                f"Owns SCTP {'/'.join(sorted(E2AP_PORTS))} (E2AP) in an association with no E2AP "
+                f"messages in the capture ({e.sctp_e2_listener} pkts, heartbeats/handshake only)")
+
+
+def _rule_e2node_sctp(e, obs):
+    if e.sctp_e2_peer and not e.e2_node_side:
+        return ("E2_NODE", _SCTP_ONLY_CONFIDENCE,
+                f"SCTP association toward the RIC's E2AP port with no E2AP messages in the "
+                f"capture ({e.sctp_e2_peer} pkts, heartbeats/handshake only)")
+
+
 def _rule_scp(e, obs):
     if len(e.sbi_prefixes_served) >= 2:
         served = ", ".join(sorted(e.sbi_prefixes_served))
@@ -282,6 +317,10 @@ RULES = [
     _rule_upf,
     _rule_ric_e2,
     _rule_e2node,
+    _rule_amf_sctp,
+    _rule_gnb_sctp,
+    _rule_ric_sctp,
+    _rule_e2node_sctp,
     _rule_scp,
     _rule_sbi_nf,
     _rule_nrf_profile,

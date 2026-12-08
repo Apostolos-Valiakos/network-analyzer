@@ -185,20 +185,93 @@
         "tx_share": 0.5
       }
     ],
+    "role_details": {
+      "10.250.100.1": {
+        "confidence": 0.0,
+        "reasoning": "No matching evidence (dns, udp seen)",
+        "role": "Unidentified"
+      },
+      "10.250.100.41": {
+        "confidence": 0.95,
+        "reasoning": "Terminates NGAP on SCTP 38412 (2 pkts); NG Setup AMF name 'open5gs-amf0'",
+        "role": "AMF"
+      },
+      "10.250.100.42": {
+        "confidence": 0.95,
+        "reasoning": "Initiates NGAP toward AMF:38412 (2 pkts); NG Setup RAN name 'srs-cu-01'; E2 Setup node 'gNB PLMN 00f110 gNB-ID 000004'; also matched: E2_NODE (0.95)",
+        "role": "gNB"
+      },
+      "10.250.100.45": {
+        "confidence": 0.95,
+        "reasoning": "Terminates E2AP on SCTP 36421/36422 (2 pkts)",
+        "role": "NEAR_RT_RIC"
+      },
+      "10.8.0.11": {
+        "confidence": 0.0,
+        "reasoning": "No matching evidence (http, json, sigcomp, ssh, tcp seen)",
+        "role": "Unidentified"
+      }
+    },
     "roles": {
       "10.250.100.1": "Unidentified",
       "10.250.100.41": "AMF",
       "10.250.100.42": "gNB",
       "10.250.100.45": "NEAR_RT_RIC",
       "10.8.0.11": "Unidentified"
-    }
+    },
+    "summary": {
+      "bytes": 44880,
+      "duration_seconds": 46.211,
+      "first_ts": 1781168340.790915,
+      "ip_addresses": 6,
+      "last_ts": 1781168387.001608,
+      "packets": 236,
+      "top_protocols": [
+        {
+          "packets": 86,
+          "protocol": "TCP"
+        },
+        {
+          "packets": 82,
+          "protocol": "SSH"
+        },
+        {
+          "packets": 22,
+          "protocol": "ICMP"
+        },
+        {
+          "packets": 16,
+          "protocol": "SCTP"
+        },
+        {
+          "packets": 11,
+          "protocol": "HTTP"
+        },
+        {
+          "packets": 8,
+          "protocol": "ARP"
+        },
+        {
+          "packets": 5,
+          "protocol": "HTTP/JSON"
+        },
+        {
+          "packets": 2,
+          "protocol": "DNS"
+        },
+        {
+          "packets": 2,
+          "protocol": "NGAP"
+        },
+        {
+          "packets": 1,
+          "protocol": "E2AP|E1AP"
+        }
+      ]
+    },
+    "ue_sessions": []
   },
   "recorded_with": {
     "tshark": "4.6"
-  },
-  "same_output_with": [
-    {
-      "tshark": "4.4"
-    }
-  ]
+  }
 }

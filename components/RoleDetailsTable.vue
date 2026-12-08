@@ -1,7 +1,7 @@
 <template>
   <div>
     <div class="d-flex align-center flex-wrap mb-3">
-      <h4 class="text-h6 font-weight-bold mr-4">Roles per IP</h4>
+      <h4 class="text-h6 font-weight-bold mr-4">{{ title }}</h4>
       <v-select
         v-if="hasK8s"
         v-model="namespace"
@@ -10,8 +10,19 @@
         dense
         outlined
         hide-details
+        class="namespace-filter mr-4"
+      ></v-select>
+      <v-select
+        v-model="roleFilter"
+        :items="roleItems"
+        label="Role"
+        dense
+        outlined
+        hide-details
         class="namespace-filter"
       ></v-select>
+      <v-spacer></v-spacer>
+      <slot name="actions"></slot>
     </div>
     <v-data-table
       :headers="headers"
@@ -53,9 +64,43 @@
           pod agrees
         </v-chip>
       </template>
+      <template v-slot:item.ports="{ item }">
+        <span v-if="!item.scan" class="grey--text">—</span>
+        <v-chip v-else-if="item.scan.state !== 'up'" x-small outlined>{{ item.scan.state }}</v-chip>
+        <span v-else>{{ item.scan.ports.map(portLabel).join(", ") || "no open ports" }}</span>
+      </template>
+      <template v-slot:item.cves="{ item }">
+        <v-chip v-if="item.cveCount" x-small color="error" class="font-weight-bold">
+          {{ item.cveCount }}
+        </v-chip>
+        <span v-else class="grey--text">{{ item.scan ? "0" : "—" }}</span>
+      </template>
       <template v-slot:expanded-item="{ headers: cols, item }">
         <td :colspan="cols.length" class="pa-3 text-body-2">
-          {{ item.reasoning }}
+          <div><b>Reasoning:</b> {{ item.reasoning }}</div>
+          <div v-if="item.protocols.length" class="mt-2">
+            <b>Protocol stacks sent:</b>
+            <v-chip
+              v-for="stack in item.protocols"
+              :key="stack"
+              x-small
+              outlined
+              class="mr-1 mb-1"
+            >{{ stack }}</v-chip>
+          </div>
+          <v-simple-table v-if="item.scan && item.scan.ports.length" dense class="mt-2">
+            <thead>
+              <tr><th>Port</th><th>Service</th><th>Version</th><th>CVEs</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="port in item.scan.ports" :key="port.port + '/' + port.protocol">
+                <td>{{ port.port }}/{{ port.protocol }}</td>
+                <td>{{ port.service || "—" }}</td>
+                <td>{{ port.version || "—" }}</td>
+                <td>{{ (port.cves || []).join(", ") || "—" }}</td>
+              </tr>
+            </tbody>
+          </v-simple-table>
         </td>
       </template>
     </v-data-table>
@@ -65,17 +110,25 @@
 <script>
 // Per-IP role results: role, confidence and reasoning from the traffic, plus,
 // when Hubble data is available, the pod behind the IP and what the pod's
-// labels suggest (k8s.hint_role / suggested_role / k8s_mismatch).
+// labels suggest (k8s.hint_role / suggested_role / k8s_mismatch). On the
+// Analyze page also each IP's protocol stacks and, after Profile & Scan, its
+// open ports and CVEs.
 const ALL = "All namespaces";
+const ALL_ROLES = "All roles";
 
 export default {
   name: "RoleDetailsTable",
   props: {
     // {ip: {role, confidence, reasoning, k8s?}}
     details: { type: Object, default: () => ({}) },
+    // {ip: {state, hostname, ports: [{port, protocol, service, version, cves}]}}
+    scan: { type: Object, default: () => ({}) },
+    // {ip: ["sctp:ngap", ...]}
+    protocols: { type: Object, default: () => ({}) },
+    title: { type: String, default: "Roles per IP" },
   },
   data() {
-    return { expanded: [], namespace: ALL };
+    return { expanded: [], namespace: ALL, roleFilter: ALL_ROLES };
   },
   computed: {
     items() {
@@ -87,8 +140,14 @@ export default {
           let podLabel = "";
           if (k8s.pod) podLabel = (k8s.namespace ? k8s.namespace + "/" : "") + k8s.pod;
           else if (k8s.service) podLabel = "Service " + k8s.service;
+          const scan = this.scan[ip] || null;
+          const cves = new Set();
+          if (scan) (scan.ports || []).forEach((p) => (p.cves || []).forEach((c) => cves.add(c)));
           return {
             ip,
+            scan: scan ? { state: scan.state, ports: scan.ports || [] } : null,
+            cveCount: cves.size,
+            protocols: this.protocols[ip] || [],
             role: d.role,
             confidence: d.confidence,
             reasoning: d.reasoning,
@@ -107,9 +166,18 @@ export default {
       const names = Array.from(new Set(this.items.map((i) => i.namespace).filter(Boolean))).sort();
       return [ALL].concat(names);
     },
+    roleItems() {
+      return [ALL_ROLES].concat(Array.from(new Set(this.items.map((i) => i.role).filter(Boolean))).sort());
+    },
+    hasScan() {
+      return Object.keys(this.scan).length > 0;
+    },
     filteredItems() {
-      if (this.namespace === ALL) return this.items;
-      return this.items.filter((item) => item.namespace === this.namespace);
+      return this.items.filter(
+        (item) =>
+          (this.namespace === ALL || item.namespace === this.namespace) &&
+          (this.roleFilter === ALL_ROLES || item.role === this.roleFilter)
+      );
     },
     headers() {
       const headers = [
@@ -121,11 +189,18 @@ export default {
         headers.push({ text: "Pod", value: "pod", sortable: false });
         headers.push({ text: "Kubernetes hint", value: "hint", sortable: false });
       }
+      if (this.hasScan) {
+        headers.push({ text: "Open ports", value: "ports", sortable: false });
+        headers.push({ text: "CVEs", value: "cves", sortable: false });
+      }
       headers.push({ text: "", value: "data-table-expand" });
       return headers;
     },
   },
   methods: {
+    portLabel(port) {
+      return `${port.port}/${port.protocol}` + (port.service ? ` ${port.service}` : "");
+    },
     formatConfidence(value) {
       return typeof value === "number" ? value.toFixed(2) : "—";
     },

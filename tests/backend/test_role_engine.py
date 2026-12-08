@@ -711,3 +711,45 @@ def test_fixture_nrf_profiles_and_pfcp_association():
         assert roles[ip].role == "PFCP_NODE"
         assert side in roles[ip].reasoning
         assert f"PFCP Node ID '{ip}'" in roles[ip].reasoning
+
+
+# ── SCTP associations without NGAP / E2AP messages ────────────────────────────
+
+
+class TestSctpOnlyAssociations:
+    """An idle association after its setup exchanges only heartbeats: the
+    well-known port still names the sides, at 0.70."""
+
+    CU, AMF, RIC = "10.16.0.83", "10.16.0.82", "10.16.0.85"
+
+    def heartbeats(self, peer, listener, port, local="48144"):
+        return [make_line(peer, listener, "sctp", local, port),
+                make_line(listener, peer, "sctp", port, local)]
+
+    def test_ngap_port_names_amf_and_gnb(self):
+        roles = resolve_roles(obs_from_lines(*self.heartbeats(self.CU, self.AMF, "38412")))
+        assert (roles[self.AMF].role, roles[self.AMF].confidence) == ("AMF", 0.70)
+        assert (roles[self.CU].role, roles[self.CU].confidence) == ("gNB", 0.70)
+        assert "no NGAP messages" in roles[self.AMF].reasoning
+
+    def test_e2_port_names_ric_and_e2_node(self):
+        roles = resolve_roles(obs_from_lines(*self.heartbeats(self.CU, self.RIC, "36421")))
+        assert (roles[self.RIC].role, roles[self.RIC].confidence) == ("NEAR_RT_RIC", 0.70)
+        assert roles[self.CU].role == "E2_NODE"
+
+    def test_cu_with_both_associations_is_a_gnb_and_e2_node(self):
+        lines = self.heartbeats(self.CU, self.AMF, "38412") + self.heartbeats(self.CU, self.RIC, "36421", "38035")
+        cu = resolve_roles(obs_from_lines(*lines))[self.CU]
+        assert cu.role == "gNB" and ("E2_NODE", 0.70) in cu.runner_ups
+
+    def test_ngap_messages_outrank_the_association(self):
+        lines = self.heartbeats(self.CU, self.AMF, "38412") + [
+            make_line(self.CU, self.AMF, "sctp:ngap", "48144", "38412", ngap="21")]
+        roles = resolve_roles(obs_from_lines(*lines))
+        assert (roles[self.AMF].role, roles[self.AMF].confidence) == ("AMF", 0.95)
+        assert "also matched" not in roles[self.AMF].reasoning
+        assert roles[self.CU].confidence == 0.95
+
+    def test_other_sctp_ports_name_nothing(self):
+        roles = resolve_roles(obs_from_lines(*self.heartbeats(self.CU, self.AMF, "38472")))
+        assert roles[self.AMF].role == "Unidentified"

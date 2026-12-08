@@ -101,11 +101,66 @@
         "tx_share": 0.83
       }
     ],
+    "role_details": {
+      "192.168.100.21": {
+        "confidence": 0.95,
+        "reasoning": "Terminates NGAP on SCTP 38412 (13 pkts); NG Setup AMF name 'open5gs-amf0'",
+        "role": "AMF"
+      },
+      "192.168.100.5": {
+        "confidence": 0.95,
+        "reasoning": "Initiates NGAP toward AMF:38412 (13 pkts, incl. 11 UE-associated msgs); NG Setup RAN name 'UERANSIM-gnb-999-70-1'",
+        "role": "gNB"
+      },
+      "195.251.124.68": {
+        "confidence": 0.0,
+        "reasoning": "No matching evidence (dns, udp seen)",
+        "role": "Unidentified"
+      }
+    },
     "roles": {
       "192.168.100.21": "AMF",
       "192.168.100.5": "gNB",
       "195.251.124.68": "Unidentified"
-    }
+    },
+    "summary": {
+      "bytes": 9972,
+      "duration_seconds": 0.0,
+      "first_ts": 1780060557.693836,
+      "ip_addresses": 3,
+      "last_ts": 1780060557.694148,
+      "packets": 58,
+      "top_protocols": [
+        {
+          "packets": 25,
+          "protocol": "SCTP"
+        },
+        {
+          "packets": 18,
+          "protocol": "DNS"
+        },
+        {
+          "packets": 9,
+          "protocol": "NGAP/NAS-5GS"
+        },
+        {
+          "packets": 4,
+          "protocol": "NGAP"
+        },
+        {
+          "packets": 2,
+          "protocol": "ARP"
+        }
+      ]
+    },
+    "ue_sessions": [
+      {
+        "frame_number": "9",
+        "imsi": "999700000000001",
+        "ip_dst": "192.168.100.21",
+        "ip_src": "192.168.100.5"
+      }
+    ]
   },
   "recorded_with": {
     "tshark": "4.6"

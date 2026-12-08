@@ -243,17 +243,79 @@
                     "example": "/save_roles?file=20260101120000_capture&type=json",
                     "type": "string"
                   },
+                  "privacy_records": {
+                    "description": "Privacy records of the capture (as /privacy-records).",
+                    "items": {
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "role_details": {
+                    "additionalProperties": {
+                      "type": "object"
+                    },
+                    "description": "Map of IP address to {role, confidence, reasoning}, plus \"k8s\" (the pod behind the IP, as in GET /v1/network/roles/latest) when Hubble or the Kubernetes API knew the pods at the capture's time.\n",
+                    "type": "object"
+                  },
                   "roles": {
                     "additionalProperties": {
                       "type": "string"
                     },
-                    "description": "Map of IP address to its classified role string (plain string, not the {role, confidence, reasoning} object — use /run_pipeline if you need confidence/reasoning alongside the role).\n",
+                    "description": "Map of IP address to its classified role string (plain string; \"role_details\" has confidence and reasoning).\n",
                     "example": {
                       "10.0.0.1": "gNB",
                       "10.0.0.5": "AMF",
                       "10.244.0.77": "NEAR_RT_RIC"
                     },
                     "type": "object"
+                  },
+                  "summary": {
+                    "description": "Omitted when it could not be computed (a warning says so).",
+                    "properties": {
+                      "bytes": {
+                        "type": "integer"
+                      },
+                      "duration_seconds": {
+                        "type": "number"
+                      },
+                      "first_ts": {
+                        "description": "First frame (Unix epoch seconds).",
+                        "type": "number"
+                      },
+                      "ip_addresses": {
+                        "description": "Distinct addresses (outermost IP header).",
+                        "type": "integer"
+                      },
+                      "last_ts": {
+                        "type": "number"
+                      },
+                      "packets": {
+                        "type": "integer"
+                      },
+                      "top_protocols": {
+                        "items": {
+                          "properties": {
+                            "packets": {
+                              "type": "integer"
+                            },
+                            "protocol": {
+                              "example": "NGAP",
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "ue_sessions": {
+                    "description": "UE identity records found (one per message): imsi, guti, suci fields, pdu_session_id, ue_ip_addr_ipv4, ip_src, ip_dst, frame_number. Holds subscriber identifiers.\n",
+                    "items": {
+                      "type": "object"
+                    },
+                    "type": "array"
                   },
                   "warnings": {
                     "description": "Only present when part of the work failed while the rest succeeded. User-readable messages; the rest of the response is still valid but may be incomplete.\n",
@@ -2742,6 +2804,449 @@
           ]
         }
       },
+      "/v1/profile-scan": {
+        "get": {
+          "description": "The caller's 50 newest profile-scan jobs (an admin sees everyone's), newest first, without the full result: each has the fields of GET /v1/profile-scan/{job_id} except \"result\", plus the result's \"summary\" once completed.\n",
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "200": {
+              "description": "List of jobs.",
+              "schema": {
+                "items": {
+                  "properties": {
+                    "created_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "job_id": {
+                      "type": "string"
+                    },
+                    "profile": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "summary": {
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "401": {
+              "description": "Missing or invalid JWT."
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Profile, then Scan (list jobs)",
+          "tags": [
+            "Active Probing"
+          ]
+        },
+        "post": {
+          "consumes": [
+            "application/json"
+          ],
+          "description": "Starts a job that runs two existing functions in a row and returns its id at once (the job runs in the background; poll GET /v1/profile-scan/{job_id}):\n1. Profiling: the IP roles of an uploaded capture (source \"pcap\", the same role pipeline as /run_pipeline) or of the live network (source \"live\", the newest live role snapshot as GET /v1/network/roles/latest serves it). Kubernetes pods are added when known.\n2. Scanning: every IPv4 address whose role is not \"Unidentified\" (narrowed by \"roles\" and/or \"ips\" when given) is scanned by Nmap on the sensor, profile \"deep\" (nmap -sV) by default.\nThe result unifies both per IP. Jobs are stored, so a result survives a backend restart. The sensor runs one scan at a time: a job is refused (409) while another job runs, POST /v1/scan/start is refused while a job runs, and a job fails if the sensor is already scanning. At most PROFILE_SCAN_MAX_TARGETS (default 256) IPs per job. Scan only networks you are allowed to probe.\n",
+          "parameters": [
+            {
+              "in": "body",
+              "name": "body",
+              "required": true,
+              "schema": {
+                "example": {
+                  "profile": "deep",
+                  "source": "live"
+                },
+                "properties": {
+                  "ips": {
+                    "description": "Scan only these IPs (they must have a role).",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "pcap_file_path": {
+                    "description": "Required for source \"pcap\"; a capture the caller owns (as for /run_pipeline).",
+                    "example": "capture_20261127.pcap",
+                    "type": "string"
+                  },
+                  "profile": {
+                    "default": "deep",
+                    "description": "Nmap profile on the sensor: fast (-F), deep (-sV), vuln (-sV with the vulners script on ports 1-10000; slow).",
+                    "enum": [
+                      "fast",
+                      "deep",
+                      "vuln"
+                    ],
+                    "type": "string"
+                  },
+                  "roles": {
+                    "description": "Scan only IPs with one of these roles.",
+                    "example": [
+                      "AMF",
+                      "UPF",
+                      "gNB"
+                    ],
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "snapshot_source": {
+                    "description": "For source \"live\" only; which live snapshot to use. Default as GET /v1/network/roles/latest (DPI while fresh, else pcap).",
+                    "enum": [
+                      "pcap",
+                      "dpi"
+                    ],
+                    "type": "string"
+                  },
+                  "source": {
+                    "enum": [
+                      "pcap",
+                      "live"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "source"
+                ],
+                "type": "object"
+              }
+            }
+          ],
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "202": {
+              "description": "Job accepted.",
+              "schema": {
+                "properties": {
+                  "job_id": {
+                    "example": "3f2b1c9e-6a1d-4f0e-9b7a-2d5c8e1f4a60",
+                    "type": "string"
+                  },
+                  "status": {
+                    "example": "pending",
+                    "type": "string"
+                  },
+                  "status_url": {
+                    "example": "/v1/profile-scan/3f2b1c9e-6a1d-4f0e-9b7a-2d5c8e1f4a60",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "400": {
+              "description": "Bad request body (unknown source or profile, missing pcap_file_path, bad roles/ips).",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "example": "source must be \"pcap\" or \"live\"",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "401": {
+              "description": "Missing or invalid JWT."
+            },
+            "403": {
+              "description": "The capture belongs to another user."
+            },
+            "404": {
+              "description": "The capture does not exist."
+            },
+            "409": {
+              "description": "Another profile-scan job is running.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "429": {
+              "description": "More than 5 jobs per minute."
+            },
+            "500": {
+              "description": "Internal server error."
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Profile, then Scan (start a job)",
+          "tags": [
+            "Active Probing"
+          ]
+        }
+      },
+      "/v1/profile-scan/{job_id}": {
+        "get": {
+          "description": "The job started by POST /v1/profile-scan: its status (pending, profiling, scanning, completed, failed), the IPs it scanned, warnings, the error when it failed, and when completed the unified result. With format=csv the result is a CSV with one row per IP (409 until the job has completed). Only the job's owner (or an admin) can read it. A job left unfinished by a backend restart is reported as failed.\n",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "job_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "default": "json",
+              "description": "csv columns: ip, role, confidence, scanned, host_state, hostname, open_ports (\"22/tcp ssh (OpenSSH 8.9); ...\"), cves, k8s_namespace, k8s_pod, reasoning.\n",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "in": "query",
+              "name": "format",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "produces": [
+            "application/json",
+            "text/csv"
+          ],
+          "responses": {
+            "200": {
+              "description": "The job (JSON), or its result (CSV).",
+              "schema": {
+                "properties": {
+                  "created_at": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "error": {
+                    "description": "Only for a failed job.",
+                    "type": "string"
+                  },
+                  "job_id": {
+                    "type": "string"
+                  },
+                  "pcap_id": {
+                    "description": "For source \"pcap\".",
+                    "type": "string"
+                  },
+                  "profile": {
+                    "enum": [
+                      "fast",
+                      "deep",
+                      "vuln"
+                    ],
+                    "type": "string"
+                  },
+                  "request": {
+                    "description": "The request's filters.",
+                    "type": "object"
+                  },
+                  "result": {
+                    "description": "Only for a completed job.",
+                    "properties": {
+                      "hosts": {
+                        "items": {
+                          "properties": {
+                            "confidence": {
+                              "example": 0.95,
+                              "type": "number"
+                            },
+                            "ip": {
+                              "example": "10.244.0.31",
+                              "type": "string"
+                            },
+                            "k8s": {
+                              "description": "The pod behind the IP",
+                              "type": "object",
+                              "when known (as in GET /v1/network/roles/latest).": null
+                            },
+                            "reasoning": {
+                              "type": "string"
+                            },
+                            "role": {
+                              "example": "AMF",
+                              "type": "string"
+                            },
+                            "scan": {
+                              "description": "Only for scanned IPs.",
+                              "properties": {
+                                "hostname": {
+                                  "type": "string"
+                                },
+                                "ports": {
+                                  "items": {
+                                    "properties": {
+                                      "cves": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "port": {
+                                        "example": 7777,
+                                        "type": "integer"
+                                      },
+                                      "protocol": {
+                                        "example": "tcp",
+                                        "type": "string"
+                                      },
+                                      "service": {
+                                        "example": "http",
+                                        "type": "string"
+                                      },
+                                      "state": {
+                                        "example": "open",
+                                        "type": "string"
+                                      },
+                                      "version": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "state": {
+                                  "description": "\"no response\" when Nmap did not report the host.",
+                                  "example": "up",
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "scanned": {
+                              "description": "False for Unidentified IPs and those filtered out.",
+                              "type": "boolean"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "roles_from": {
+                        "description": "Where the roles came from: {\"source\": \"pcap\", \"pcap_file\"} or {\"source\": \"live\", \"snapshot_source\", \"snapshot_ts\"}.",
+                        "type": "object"
+                      },
+                      "summary": {
+                        "properties": {
+                          "cves": {
+                            "type": "integer"
+                          },
+                          "open_ports": {
+                            "type": "integer"
+                          },
+                          "profiled": {
+                            "type": "integer"
+                          },
+                          "responding": {
+                            "type": "integer"
+                          },
+                          "scanned": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "source": {
+                    "enum": [
+                      "pcap",
+                      "live"
+                    ],
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": [
+                      "pending",
+                      "profiling",
+                      "scanning",
+                      "completed",
+                      "failed"
+                    ],
+                    "type": "string"
+                  },
+                  "targets": {
+                    "description": "IPs sent to Nmap.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "updated_at": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "warnings": {
+                    "description": "Only when something did not go fully to plan (IPv6 addresses not scanned, partial profiling, ...).",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "400": {
+              "description": "format is not json or csv."
+            },
+            "401": {
+              "description": "Missing or invalid JWT."
+            },
+            "403": {
+              "description": "The job belongs to another user."
+            },
+            "404": {
+              "description": "No such job."
+            },
+            "409": {
+              "description": "format=csv before the job has completed.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Profile, then Scan (job status and result)",
+          "tags": [
+            "Active Probing"
+          ]
+        }
+      },
       "/v1/scan/results": {
         "get": {
           "description": "Retrieves the results of the most recently dispatched Nmap scan from the Sensor VM. This endpoint is intended to be polled after calling POST /v1/scan/start.\nThe \"status\" field in the response drives the polling loop. A value of \"running\" means the scan is still in progress and the client should poll again in a few seconds. A value of \"completed\" means the scan finished and the \"results\" array contains the parsed Nmap output. A value of \"error\" means the scan failed on the VM; inspect the \"message\" field for details. A value of \"idle\" means no scan has been started yet, or the results have been cleared.\nThe frontend polls this endpoint on a 5-second interval and stops automatically when \"status\" reaches \"completed\" or \"error\". Polling faster than every 2 seconds is not recommended.\n",
@@ -2963,6 +3468,18 @@
                 "properties": {
                   "msg": {
                     "example": "Missing Authorization Header",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "409": {
+              "description": "A profile-scan job (POST /v1/profile-scan) is running; the sensor keeps one scan result, so a manual scan would overwrite the job's.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "example": "A profile-scan job is running; try again when it has finished.",
                     "type": "string"
                   }
                 },

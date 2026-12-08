@@ -61,15 +61,52 @@ responses:
         roles:
           type: object
           description: >
-            Map of IP address to its classified role string (plain string,
-            not the {role, confidence, reasoning} object — use /run_pipeline
-            if you need confidence/reasoning alongside the role).
+            Map of IP address to its classified role string (plain string;
+            "role_details" has confidence and reasoning).
           additionalProperties:
             type: string
           example:
             "10.0.0.5": "AMF"
             "10.0.0.1": "gNB"
             "10.244.0.77": "NEAR_RT_RIC"
+        role_details:
+          type: object
+          description: >
+            Map of IP address to {role, confidence, reasoning}, plus "k8s"
+            (the pod behind the IP, as in GET /v1/network/roles/latest) when
+            Hubble or the Kubernetes API knew the pods at the capture's time.
+          additionalProperties:
+            type: object
+        summary:
+          type: object
+          description: Omitted when it could not be computed (a warning says so).
+          properties:
+            packets: {type: integer}
+            bytes: {type: integer}
+            first_ts: {type: number, description: First frame (Unix epoch seconds).}
+            last_ts: {type: number}
+            duration_seconds: {type: number}
+            ip_addresses: {type: integer, description: Distinct addresses (outermost IP header).}
+            top_protocols:
+              type: array
+              items:
+                type: object
+                properties:
+                  protocol: {type: string, example: "NGAP"}
+                  packets: {type: integer}
+        ue_sessions:
+          type: array
+          description: >
+            UE identity records found (one per message): imsi, guti, suci
+            fields, pdu_session_id, ue_ip_addr_ipv4, ip_src, ip_dst,
+            frame_number. Holds subscriber identifiers.
+          items:
+            type: object
+        privacy_records:
+          type: array
+          description: Privacy records of the capture (as /privacy-records).
+          items:
+            type: object
         warnings:
           type: array
           description: >

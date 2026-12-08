@@ -138,3 +138,5 @@ tests/backend/fixtures/open5gs_nrf_pfcp.pcap
 reports/mutation/
 mutants/
 .mutmut-cache
+# The sensor's settings hold the shared secret (start_sensor.sh, sensor.env.example)
+sensor.env

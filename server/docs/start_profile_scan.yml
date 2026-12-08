@@ -1,0 +1,96 @@
+tags:
+  - Active Probing
+summary: Profile, then Scan (start a job)
+description: >
+  Starts a job that runs two existing functions in a row and returns its id
+  at once (the job runs in the background; poll GET
+  /v1/profile-scan/{job_id}):
+
+  1. Profiling: the IP roles of an uploaded capture (source "pcap", the same
+  role pipeline as /run_pipeline) or of the live network (source "live", the
+  newest live role snapshot as GET /v1/network/roles/latest serves it).
+  Kubernetes pods are added when known.
+
+  2. Scanning: every IPv4 address whose role is not "Unidentified" (narrowed
+  by "roles" and/or "ips" when given) is scanned by Nmap on the sensor,
+  profile "deep" (nmap -sV) by default.
+
+  The result unifies both per IP. Jobs are stored, so a result survives a
+  backend restart. The sensor runs one scan at a time: a job is refused (409)
+  while another job runs, POST /v1/scan/start is refused while a job runs,
+  and a job fails if the sensor is already scanning. At most
+  PROFILE_SCAN_MAX_TARGETS (default 256) IPs per job. Scan only networks you
+  are allowed to probe.
+consumes:
+  - application/json
+produces:
+  - application/json
+security:
+  - Bearer: []
+parameters:
+  - in: body
+    name: body
+    required: true
+    schema:
+      type: object
+      required: [source]
+      properties:
+        source:
+          type: string
+          enum: [pcap, live]
+        pcap_file_path:
+          type: string
+          description: Required for source "pcap"; a capture the caller owns (as for /run_pipeline).
+          example: "capture_20261127.pcap"
+        snapshot_source:
+          type: string
+          enum: [pcap, dpi]
+          description: For source "live" only; which live snapshot to use. Default as GET /v1/network/roles/latest (DPI while fresh, else pcap).
+        profile:
+          type: string
+          enum: [fast, deep, vuln]
+          default: deep
+          description: 'Nmap profile on the sensor: fast (-F), deep (-sV), vuln (-sV with the vulners script on ports 1-10000; slow).'
+        roles:
+          type: array
+          items: {type: string}
+          description: Scan only IPs with one of these roles.
+          example: ["AMF", "UPF", "gNB"]
+        ips:
+          type: array
+          items: {type: string}
+          description: Scan only these IPs (they must have a role).
+      example:
+        source: live
+        profile: deep
+responses:
+  202:
+    description: Job accepted.
+    schema:
+      type: object
+      properties:
+        job_id: {type: string, example: "3f2b1c9e-6a1d-4f0e-9b7a-2d5c8e1f4a60"}
+        status: {type: string, example: "pending"}
+        status_url: {type: string, example: "/v1/profile-scan/3f2b1c9e-6a1d-4f0e-9b7a-2d5c8e1f4a60"}
+  400:
+    description: Bad request body (unknown source or profile, missing pcap_file_path, bad roles/ips).
+    schema:
+      type: object
+      properties:
+        error: {type: string, example: 'source must be "pcap" or "live"'}
+  401:
+    description: Missing or invalid JWT.
+  403:
+    description: The capture belongs to another user.
+  404:
+    description: The capture does not exist.
+  409:
+    description: Another profile-scan job is running.
+    schema:
+      type: object
+      properties:
+        error: {type: string}
+  429:
+    description: More than 5 jobs per minute.
+  500:
+    description: Internal server error.

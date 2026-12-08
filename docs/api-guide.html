@@ -97,10 +97,24 @@ curl -s -H "Authorization: Bearer $TOKEN" -o last10min.pcap \
 curl -s -H "Authorization: Bearer $TOKEN" http://&lt;server-ip&gt;:5555/v1/scan/results</code></pre>
 <div class="warn"><p>Only scan networks you are authorised to test. There is one scan slot for all users: a new scan replaces the previous results.</p></div>
 
+<h3 id="ep-profile-scan">Profile, then scan</h3>
+<p>One job that finds the roles and then scans every IP that has one. It runs in the background: start it, then poll for the result.</p>
+<table>
+  <tr><th>Endpoint</th><th>Notes</th></tr>
+  <tr><td><code>POST /v1/profile-scan</code></td><td>Body: <code>"source"</code>: <code>pcap</code> (with <code>"pcap_file_path"</code>, a capture you uploaded, profiled as by <code>/run_pipeline</code>) or <code>live</code> (the newest live role snapshot; <code>"snapshot_source"</code> <code>pcap</code>/<code>dpi</code> to choose). Optional <code>"profile"</code> (<code>deep</code> by default, or <code>fast</code>/<code>vuln</code>), <code>"roles"</code> and <code>"ips"</code> to scan only some. Every IPv4 address with a role other than <code>Unidentified</code> is scanned, at most 256 per job. 202 with <code>job_id</code>; 409 while another job runs; 5 per minute</td></tr>
+  <tr><td><code>GET /v1/profile-scan/&lt;job_id&gt;</code></td><td><code>status</code>: <code>pending</code>, <code>profiling</code>, <code>scanning</code> (poll again in ~10 s), <code>completed</code> (<code>result</code>: per IP the role, confidence, reasoning, pod if known, and for scanned IPs <code>scan</code> with state and open ports; plus a <code>summary</code>), <code>failed</code> (see <code>error</code>). <code>?format=csv</code>: the result with one row per IP (open ports and CVEs joined in one cell); 409 until completed</td></tr>
+  <tr><td><code>GET /v1/profile-scan</code></td><td>Your 50 newest jobs with their summaries</td></tr>
+</table>
+<pre><code>JOB=$(curl -s -X POST http://&lt;server-ip&gt;:5555/v1/profile-scan -H "Authorization: Bearer $TOKEN" \
+     -H "Content-Type: application/json" -d '{"source": "live"}' | jq -r .job_id)
+curl -s -H "Authorization: Bearer $TOKEN" http://&lt;server-ip&gt;:5555/v1/profile-scan/$JOB | jq .status
+curl -s -H "Authorization: Bearer $TOKEN" -o roles_and_ports.csv "http://&lt;server-ip&gt;:5555/v1/profile-scan/$JOB?format=csv"</code></pre>
+<div class="warn"><p>Every role except Unidentified is scanned, including UE addresses (subscriber devices) and External/DN addresses (internet hosts). Use <code>"roles"</code> to leave those out unless you are authorised to probe them. While a job runs, <code>POST /v1/scan/start</code> answers 409.</p></div>
+
 <h3 id="ep-analysis">Captures and analysis</h3>
 <table>
   <tr><th>Endpoint</th><th>Notes</th></tr>
-  <tr><td><code>POST /automated-analysis</code></td><td>Upload a <code>.pcap</code> (multipart field <code>file</code>): stores it and returns packet count, graph, roles and privacy records. 5 per minute</td></tr>
+  <tr><td><code>POST /automated-analysis</code></td><td>Upload a <code>.pcap</code> (multipart field <code>file</code>): stores it and returns packet count, graph, roles, <code>role_details</code> (confidence, reasoning, pod), a <code>summary</code> (bytes, duration, IP count, top protocols), <code>ue_sessions</code> (subscriber identifiers) and privacy records. 5 per minute</td></tr>
   <tr><td><code>GET /analyze-saved-pcap/{filename}</code></td><td>Packet count, conversation graph and per-IP protocol stacks (e.g. <code>sctp:ngap:nas-5gs</code>) of a stored capture</td></tr>
   <tr><td><code>POST /run_pipeline</code></td><td>Role assessment of a stored capture, with confidence and reasoning; optional <code>selected_ips</code>. 10 per minute</td></tr>
   <tr><td><code>GET /save_roles?file=&amp;type=json|csv</code></td><td>Role summary download</td></tr>

@@ -371,6 +371,24 @@
         "GET": 401
       }
     },
+    "/v1/profile-scan": {
+      "methods": [
+        "GET"
+      ],
+      "rate_limits": [],
+      "without_login": {
+        "GET": 401
+      }
+    },
+    "/v1/profile-scan/<job_id>": {
+      "methods": [
+        "GET"
+      ],
+      "rate_limits": [],
+      "without_login": {
+        "GET": 401
+      }
+    },
     "/v1/scan/results": {
       "methods": [
         "GET"

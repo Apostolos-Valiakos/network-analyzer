@@ -8,12 +8,13 @@ from flasgger import swag_from
 from flask import Blueprint, jsonify, request, send_file
 from flask_jwt_extended import jwt_required
 
+import role_fusion
 from access import current_user_id, owned_pcap
 from analysis_service import analysis_error_response, cleanup_packet_caches, run_core_analysis
 from extensions import limiter
 from graph_builder import build_graph_json
 from models import db, PcapFile, UeSession
-from pcap_analysis import initialize_analysis
+from pcap_analysis import capture_summary, initialize_analysis
 from pcap_generator_service import handle_pcap_chunk
 from pcap_repair import trim_incomplete_tail
 from privacy_records import records_from_pcap
@@ -181,6 +182,16 @@ def automated_analysis():
             logger.exception("UE analysis failed on %s", pcap_path)
             ue_data = []
             warnings.append("UE identity extraction failed; no UE sessions were stored.")
+        try:
+            summary = capture_summary(str(pcap_path))
+        except Exception:
+            logger.exception("Capture summary failed on %s", pcap_path)
+            summary = None
+            warnings.append("The capture summary (duration, protocols) could not be computed.")
+        # Kubernetes pods behind the IPs, when Hubble or the API knew them.
+        role_details = {ip: dict(d) for ip, d in stored_result.get("role_details", {}).items()}
+        role_fusion.annotate_capture(role_details, str(pcap_path), warnings)
+
         if ue_data:
             ue_objects = []
             for ue in ue_data:
@@ -215,8 +226,12 @@ def automated_analysis():
                 "graph": stored_result["graph"],
             },
             "roles": stored_result["roles"],
+            "role_details": role_details,
+            "ue_sessions": ue_data,
             "privacy_records": privacy_records,
         }
+        if summary is not None:
+            response["summary"] = summary
         if warnings:
             response["warnings"] = warnings
         return jsonify(response), 200

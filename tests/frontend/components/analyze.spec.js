@@ -1,0 +1,260 @@
+/**
+ * The Analyze page's full analysis: utils/analysis.js, the subscriber table,
+ * the Profile & Scan dialog, the roles table with scan results, and the
+ * page's background loading.
+ */
+import { shallowMount } from '@vue/test-utils'
+import AnalyzePage from '~/pages/analyze.vue'
+import ProfileScanDialog from '~/components/analyze/ProfileScanDialog.vue'
+import UeSessionsTable from '~/components/analyze/UeSessionsTable.vue'
+import ClusteringSection from '~/components/analyze/ClusteringSection.vue'
+import RoleDetailsTable from '~/components/RoleDetailsTable.vue'
+import { formatDuration, groupUeSessions, maskIdentifier, scanByIp } from '~/utils/analysis'
+
+const ROLE_DETAILS = {
+  '10.16.0.82': { role: 'AMF', confidence: 0.7, reasoning: 'SCTP 38412' },
+  '10.16.0.83': { role: 'gNB', confidence: 0.7, reasoning: 'toward AMF' },
+  '10.45.0.2': { role: 'UE', confidence: 0.6, reasoning: 'inner IP' },
+  '10.16.1.9': { role: 'Unidentified', confidence: 0, reasoning: 'nothing' },
+}
+
+const SCAN_JOB = {
+  job_id: 'abcdef12-0000',
+  status: 'completed',
+  profile: 'deep',
+  result: {
+    summary: { profiled: 4, scanned: 2, responding: 1, open_ports: 1, cves: 1 },
+    hosts: [
+      { ip: '10.16.0.82', role: 'AMF', scanned: true,
+        scan: { state: 'up', hostname: null,
+                ports: [{ port: 7777, protocol: 'tcp', service: 'http', version: 'nginx', cves: ['CVE-2023-1'] }] } },
+      { ip: '10.16.0.83', role: 'gNB', scanned: true, scan: { state: 'no response', hostname: null, ports: [] } },
+      { ip: '10.16.1.9', role: 'Unidentified', scanned: false },
+    ],
+  },
+}
+
+describe('utils/analysis', () => {
+  test('identifiers are masked but keep their PLMN and last digits', () => {
+    expect(maskIdentifier('999700000000001')).toBe('99970••••••0001')
+    expect(maskIdentifier('0x1234')).toBe('••••34')
+    expect(maskIdentifier('')).toBe('')
+  })
+
+  test('UE records are grouped per subscriber', () => {
+    const rows = groupUeSessions([
+      { imsi: '001010000000001', guti: '0xaa', frame_number: '12' },
+      { imsi: '001010000000001', pdu_session_id: '1', ue_ip_addr_ipv4: '10.45.0.2', frame_number: '9' },
+      { guti: '0xbb', frame_number: '40' },
+      { ip_src: '1.1.1.1' },
+    ])
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toMatchObject({ imsi: '001010000000001', gutis: ['0xaa'], pduSessions: ['1'],
+                                    ueIps: ['10.45.0.2'], messages: 2, firstFrame: 9 })
+    expect(rows[1]).toMatchObject({ imsi: '', gutis: ['0xbb'], messages: 1 })
+  })
+
+  test('durations and scan maps', () => {
+    expect(formatDuration(0.25)).toBe('250 ms')
+    expect(formatDuration(101.1)).toBe('101.1 s')
+    expect(formatDuration(3700)).toBe('61 min 40 s')
+    expect(Object.keys(scanByIp(SCAN_JOB.result))).toEqual(['10.16.0.82', '10.16.0.83'])
+  })
+})
+
+describe('UeSessionsTable', () => {
+  test('masks identifiers until revealed', async () => {
+    const wrapper = shallowMount(UeSessionsTable, {
+      propsData: { records: [{ imsi: '999700000000001', frame_number: '1' }] },
+    })
+    expect(wrapper.vm.show('999700000000001')).toBe('99970••••••0001')
+    await wrapper.setData({ revealed: true })
+    expect(wrapper.vm.show('999700000000001')).toBe('999700000000001')
+  })
+})
+
+describe('RoleDetailsTable with scan results and protocols', () => {
+  test('adds port and CVE columns, protocol stacks, and a role filter', async () => {
+    const wrapper = shallowMount(RoleDetailsTable, {
+      propsData: { details: ROLE_DETAILS, scan: scanByIp(SCAN_JOB.result),
+                   protocols: { '10.16.0.82': ['sctp'] } },
+    })
+    const amf = wrapper.vm.items.find((i) => i.ip === '10.16.0.82')
+    expect(amf.cveCount).toBe(1)
+    expect(amf.protocols).toEqual(['sctp'])
+    expect(wrapper.vm.headers.map((h) => h.value)).toEqual(expect.arrayContaining(['ports', 'cves']))
+    expect(wrapper.vm.portLabel(amf.scan.ports[0])).toBe('7777/tcp http')
+    await wrapper.setData({ roleFilter: 'gNB' })
+    expect(wrapper.vm.filteredItems.map((i) => i.ip)).toEqual(['10.16.0.83'])
+  })
+
+  test('no scan, no scan columns', () => {
+    const wrapper = shallowMount(RoleDetailsTable, { propsData: { details: ROLE_DETAILS } })
+    expect(wrapper.vm.headers.map((h) => h.value)).not.toContain('ports')
+  })
+})
+
+async function flush() {
+  for (let i = 0; i < 6; i++) await Promise.resolve()
+}
+
+describe('ProfileScanDialog', () => {
+  beforeEach(() => jest.useFakeTimers())
+  afterEach(() => jest.useRealTimers())
+
+  function mountDialog(json) {
+    return shallowMount(ProfileScanDialog, {
+      propsData: { value: true, filename: '20261127_latest_full.pcap', roleDetails: ROLE_DETAILS, pollMs: 1000 },
+      mocks: { $api: { json } },
+    })
+  }
+
+  test('every role except Unidentified is offered and preselected', () => {
+    const wrapper = mountDialog(jest.fn())
+    expect(wrapper.vm.roleOptions.map((o) => o.role)).toEqual(['AMF', 'UE', 'gNB'])
+    expect(wrapper.vm.selectedRoles).toEqual(['AMF', 'UE', 'gNB'])
+    expect(wrapper.vm.roleOptions.find((o) => o.role === 'UE').hint).toBe('Subscriber devices')
+  })
+
+  test('starts the job for this capture and polls until it completes', async () => {
+    const json = jest.fn()
+      .mockResolvedValueOnce({ job_id: 'j1', status: 'pending' })
+      .mockResolvedValueOnce({ job_id: 'j1', status: 'scanning' })
+      .mockResolvedValueOnce(SCAN_JOB)
+    const wrapper = mountDialog(json)
+    await wrapper.setData({ selectedRoles: ['AMF'], profile: 'fast' })
+    await wrapper.vm.start()
+    const body = JSON.parse(json.mock.calls[0][1].body)
+    expect(body).toEqual({ source: 'pcap', pcap_file_path: '20261127_latest_full.pcap',
+                           profile: 'fast', roles: ['AMF'] })
+    expect(wrapper.vm.running).toBe(true)
+    jest.advanceTimersByTime(1000)
+    await flush()
+    expect(wrapper.vm.status).toBe('scanning')
+    jest.advanceTimersByTime(1000)
+    await flush()
+    expect(wrapper.emitted().completed[0][0]).toBe(SCAN_JOB)
+    expect(json.mock.calls[2][0]).toBe('/v1/profile-scan/j1')
+    wrapper.destroy()
+  })
+
+  test('a failed job shows its error', async () => {
+    const json = jest.fn()
+      .mockResolvedValueOnce({ job_id: 'j2', status: 'pending' })
+      .mockResolvedValueOnce({ job_id: 'j2', status: 'failed', error: 'The sensor is already running a scan' })
+    const wrapper = mountDialog(json)
+    await wrapper.vm.start()
+    jest.advanceTimersByTime(1000)
+    await flush()
+    expect(wrapper.vm.statusText).toBe('The sensor is already running a scan')
+    expect(wrapper.vm.running).toBe(false)
+    wrapper.destroy()
+  })
+
+  test('a refused start is shown', async () => {
+    const wrapper = mountDialog(jest.fn().mockRejectedValueOnce(new Error('Another profile-scan job is running')))
+    await wrapper.vm.start()
+    expect(wrapper.vm.status).toBe('failed')
+    expect(wrapper.vm.statusText).toBe('Another profile-scan job is running')
+  })
+})
+
+describe('ClusteringSection', () => {
+  test('groups IPs by cluster with their roles, best cluster first', () => {
+    const wrapper = shallowMount(ClusteringSection, {
+      propsData: {
+        suggested: { best_k: 2, cluster_hierarchy: [{ cluster: 0, score: 1 }, { cluster: 1, score: 3 }] },
+        clusters: [{ ip: '10.16.0.82', cluster: 0, anomaly: false },
+                   { ip: '10.16.0.83', cluster: 1, anomaly: true }],
+        roleDetails: ROLE_DETAILS,
+      },
+    })
+    expect(wrapper.vm.groups.map((g) => g.cluster)).toEqual([1, 0])
+    expect(wrapper.vm.groups[0].members[0]).toEqual({ ip: '10.16.0.83', anomaly: true, role: 'gNB' })
+  })
+})
+
+describe('Analyze page', () => {
+  beforeEach(() => localStorage.clear())
+
+  const UPLOAD = {
+    filename: '20261127_latest_full.pcap',
+    analysis: { total_packets: 27479, graph: { nodes: [], links: [] } },
+    roles: { '10.16.0.82': 'AMF' },
+    role_details: ROLE_DETAILS,
+    ue_sessions: [{ imsi: '999700000000001', frame_number: '3' }],
+    privacy_records: [],
+    summary: { packets: 27479, bytes: 77298813, duration_seconds: 101.1, first_ts: 1795600000,
+               last_ts: 1795600101, ip_addresses: 96, top_protocols: [{ protocol: 'TLS', packets: 5315 }] },
+  }
+
+  function mountPage(json) {
+    return shallowMount(AnalyzePage, { mocks: { $api: { json, url: (p) => p }, $apiFetch: jest.fn() } })
+  }
+
+  test('the upload fills the page and the rest loads in the background', async () => {
+    const json = jest.fn((path) => {
+      if (path === '/automated-analysis') return Promise.resolve(UPLOAD)
+      if (path.startsWith('/analyze-saved-pcap/')) return Promise.resolve({ analysis: { ip_protocols: { '10.16.0.82': ['sctp'] } } })
+      if (path.startsWith('/suggested_clusters')) return Promise.resolve({ best_k: 3, modularity_scores: [] })
+      if (path === '/clustering') return Promise.resolve({ clusters: [{ ip: '10.16.0.82', cluster: 0 }] })
+      return Promise.reject(new Error(`unexpected ${path}`))
+    })
+    const wrapper = mountPage(json)
+    await wrapper.setData({ file: new File(['x'], 'latest_full.pcap') })
+    await wrapper.vm.runFullAnalysis()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(wrapper.vm.scannableCount).toBe(3)
+    expect(wrapper.vm.ipProtocols).toEqual({ '10.16.0.82': ['sctp'] })
+    expect(wrapper.vm.clusters).toHaveLength(1)
+    const clusteringCall = json.mock.calls.find((c) => c[0] === '/clustering')
+    expect(JSON.parse(clusteringCall[1].body).clusters).toBe(3)
+    const metrics = Object.fromEntries(wrapper.vm.summaryMetrics.map((m) => [m.label, m.value]))
+    expect(metrics).toMatchObject({ Packets: 27479, 'IP addresses': 96, 'With a role': '3 / 4', Subscribers: 1 })
+    expect(JSON.parse(localStorage.getItem('analyze:latest')).clusters).toHaveLength(1)
+  })
+
+  test('a failing background section does not hide the rest', async () => {
+    const json = jest.fn((path) => {
+      if (path === '/automated-analysis') return Promise.resolve(UPLOAD)
+      if (path.startsWith('/analyze-saved-pcap/')) return Promise.reject(new Error('Could not load the protocol stacks'))
+      return Promise.reject(new Error('Clustering failed'))
+    })
+    const wrapper = mountPage(json)
+    await wrapper.setData({ file: new File(['x'], 'latest_full.pcap') })
+    await wrapper.vm.runFullAnalysis()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(wrapper.vm.error).toBeNull()
+    expect(wrapper.vm.protocolsError).toBe('Could not load the protocol stacks')
+    expect(wrapper.vm.clusteringError).toBe('Clustering failed')
+    expect(wrapper.vm.roleDetails).toBe(ROLE_DETAILS)
+  })
+
+  test('cached results do not re-run clustering (it is stored in History each time)', async () => {
+    localStorage.setItem('analyze:latest', JSON.stringify({
+      filename: 'f.pcap', analysis: UPLOAD.analysis, response: UPLOAD,
+      ipProtocols: { '10.16.0.82': ['sctp'] }, clusters: [], suggested: {},
+    }))
+    const json = jest.fn()
+    const wrapper = mountPage(json)
+    expect(wrapper.vm.loadedFromCache).toBe(true)
+    expect(json).not.toHaveBeenCalled()
+  })
+
+  test('results cached by an older version show role names', () => {
+    localStorage.setItem('analyze:latest', JSON.stringify({
+      filename: 'f.pcap', analysis: UPLOAD.analysis, response: { roles: { '10.0.0.1': 'AMF' } },
+      ipProtocols: { x: [] },
+    }))
+    const wrapper = mountPage(jest.fn())
+    expect(wrapper.vm.roleDetails).toEqual({ '10.0.0.1': { role: 'AMF', confidence: null, reasoning: '' } })
+  })
+
+  test('a completed scan is merged and cached', () => {
+    const wrapper = mountPage(jest.fn())
+    wrapper.setData({ analysis: UPLOAD.analysis, response: UPLOAD, filename: UPLOAD.filename })
+    wrapper.vm.onScanCompleted(SCAN_JOB)
+    expect(Object.keys(wrapper.vm.scanResults)).toEqual(['10.16.0.82', '10.16.0.83'])
+    expect(JSON.parse(localStorage.getItem('analyze:latest')).scanJob.job_id).toBe('abcdef12-0000')
+  })
+})
