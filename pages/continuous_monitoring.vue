@@ -232,7 +232,12 @@ export default {
   },
   mounted() {
     this.fetchStatistics();
-    this.socket = io(this.$api.baseUrl, {
+    // Socket.IO reads a URL path as a namespace, not as where the server
+    // lives: connect to the origin and give the path separately, so an
+    // API_BASE_URL like https://host/api reaches /api/socket.io/.
+    const apiUrl = new URL(this.$api.baseUrl, window.location.origin);
+    this.socket = io(apiUrl.origin, {
+      path: `${apiUrl.pathname.replace(/\/+$/, "")}/socket.io`,
       transports: ["websocket", "polling"],
       upgrade: true,
     });
