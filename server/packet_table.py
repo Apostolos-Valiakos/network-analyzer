@@ -81,6 +81,12 @@ FIELDS = [
     "http2.type",
     "http2.headers.method",
     "http2.headers.status",
+    # Application identification (applications_report.py)
+    "tls.handshake.extensions_server_name",
+    "http.host",
+    "dns.flags.response",
+    "dns.qry.name",
+    "dns.a",
 ]
 _INDEX = {name: i for i, name in enumerate(FIELDS)}
 

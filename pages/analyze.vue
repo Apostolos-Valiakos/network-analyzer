@@ -161,6 +161,16 @@
         <SignallingSection :report="signalling" />
       </v-card>
 
+      <!-- Applications -->
+      <v-card class="themed-card rounded-xl pa-5 mb-5">
+        <div class="text-h6 font-weight-bold mb-1">Applications</div>
+        <p class="text-caption text-dim mb-3">
+          What the traffic is, from server names, DNS, protocols and ports. UE
+          traffic is shown only by category.
+        </p>
+        <ApplicationsSection :report="applications" />
+      </v-card>
+
       <!-- Subscribers & privacy -->
       <v-card class="themed-card rounded-xl pa-5 mb-5">
         <div class="text-h6 font-weight-bold mb-3">Subscribers &amp; privacy</div>
@@ -203,6 +213,7 @@
 </template>
 
 <script>
+import ApplicationsSection from "@/components/analyze/ApplicationsSection.vue";
 import ClusteringSection from "@/components/analyze/ClusteringSection.vue";
 import ProfileScanDialog from "@/components/analyze/ProfileScanDialog.vue";
 import SignallingSection from "@/components/analyze/SignallingSection.vue";
@@ -219,6 +230,7 @@ const CACHE_KEY = "analyze:latest";
 
 export default {
   components: {
+    ApplicationsSection,
     ClusteringSection,
     SignallingSection,
     NetworkGraph,
@@ -273,6 +285,9 @@ export default {
         out[ip] = { role, confidence: null, reasoning: "" };
       });
       return out;
+    },
+    applications() {
+      return (this.response && this.response.applications) || null;
     },
     signalling() {
       return (this.response && this.response.signalling) || null;

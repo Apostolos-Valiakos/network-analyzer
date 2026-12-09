@@ -1,5 +1,454 @@
 {
   "data": {
+    "applications": {
+      "applications": [
+        {
+          "application": "Unknown (HTTP)",
+          "bytes": 21475,
+          "category": "Unknown",
+          "first": 1781168350.430055,
+          "flows": 1,
+          "identified_by": {
+            "none": 1
+          },
+          "ips": 2,
+          "last": 1781168374.652563,
+          "packets": 35
+        },
+        {
+          "application": "SSH",
+          "bytes": 16010,
+          "category": "Remote access",
+          "first": 1781168340.790915,
+          "flows": 4,
+          "identified_by": {
+            "protocol": 4
+          },
+          "ips": 2,
+          "last": 1781168381.711814,
+          "packets": 136
+        },
+        {
+          "application": "NGAP",
+          "bytes": 2520,
+          "category": "5G core & O-RAN",
+          "first": 1781168381.5876,
+          "flows": 2,
+          "identified_by": {
+            "protocol": 2
+          },
+          "ips": 3,
+          "last": 1781168381.596835,
+          "packets": 14
+        },
+        {
+          "application": "ICMP",
+          "bytes": 2156,
+          "category": "Network services",
+          "first": 1781168349.0786,
+          "flows": 1,
+          "identified_by": {
+            "protocol": 1
+          },
+          "ips": 2,
+          "last": 1781168359.162781,
+          "packets": 22
+        },
+        {
+          "application": "E2AP",
+          "bytes": 1252,
+          "category": "5G core & O-RAN",
+          "first": 1781168381.615284,
+          "flows": 1,
+          "identified_by": {
+            "protocol": 1
+          },
+          "ips": 2,
+          "last": 1781168381.616173,
+          "packets": 6
+        },
+        {
+          "application": "Unknown (TCP)",
+          "bytes": 941,
+          "category": "Unknown",
+          "first": 1781168342.474796,
+          "flows": 1,
+          "identified_by": {
+            "none": 1
+          },
+          "ips": 2,
+          "last": 1781168380.026312,
+          "packets": 13
+        },
+        {
+          "application": "DNS",
+          "bytes": 190,
+          "category": "Network services",
+          "first": 1781168349.029126,
+          "flows": 1,
+          "identified_by": {
+            "protocol": 1
+          },
+          "ips": 2,
+          "last": 1781168349.078252,
+          "packets": 2
+        }
+      ],
+      "categories": [
+        {
+          "bytes": 22416,
+          "category": "Unknown",
+          "flows": 2,
+          "ips": 2,
+          "packets": 48,
+          "ue_bytes": 0,
+          "ue_flows": 0
+        },
+        {
+          "bytes": 16010,
+          "category": "Remote access",
+          "flows": 4,
+          "ips": 2,
+          "packets": 136,
+          "ue_bytes": 0,
+          "ue_flows": 0
+        },
+        {
+          "bytes": 3772,
+          "category": "5G core & O-RAN",
+          "flows": 3,
+          "ips": 3,
+          "packets": 20,
+          "ue_bytes": 0,
+          "ue_flows": 0
+        },
+        {
+          "bytes": 2346,
+          "category": "Network services",
+          "flows": 2,
+          "ips": 3,
+          "packets": 24,
+          "ue_bytes": 0,
+          "ue_flows": 0
+        }
+      ],
+      "flows": [
+        {
+          "application": "Unknown (HTTP)",
+          "bytes": 21475,
+          "category": "Unknown",
+          "client": "10.8.0.11",
+          "client_port": 32502,
+          "duration_s": 24.222508,
+          "first": 1781168350.430055,
+          "identified_by": "none",
+          "packets": 35,
+          "protocol": "tcp",
+          "server": "10.250.100.42",
+          "server_port": 5555
+        },
+        {
+          "application": "SSH",
+          "bytes": 8508,
+          "category": "Remote access",
+          "client": "10.8.0.11",
+          "client_port": 57855,
+          "duration_s": 35.01019,
+          "first": 1781168346.701624,
+          "identified_by": "protocol",
+          "packets": 86,
+          "protocol": "tcp",
+          "server": "10.250.100.42",
+          "server_port": 22
+        },
+        {
+          "application": "SSH",
+          "bytes": 4290,
+          "category": "Remote access",
+          "client": "10.8.0.11",
+          "client_port": 54603,
+          "duration_s": 0.290647,
+          "first": 1781168340.829604,
+          "identified_by": "protocol",
+          "packets": 16,
+          "protocol": "tcp",
+          "server": "10.250.100.42",
+          "server_port": 22
+        },
+        {
+          "application": "SSH",
+          "bytes": 2444,
+          "category": "Remote access",
+          "client": "10.8.0.11",
+          "client_port": 54602,
+          "duration_s": 20.215296,
+          "first": 1781168340.790915,
+          "identified_by": "protocol",
+          "packets": 28,
+          "protocol": "tcp",
+          "server": "10.250.100.42",
+          "server_port": 22
+        },
+        {
+          "application": "ICMP",
+          "bytes": 2156,
+          "category": "Network services",
+          "client": "10.250.100.42",
+          "client_port": null,
+          "duration_s": 10.084181,
+          "first": 1781168349.0786,
+          "identified_by": "protocol",
+          "packets": 22,
+          "protocol": "icmp",
+          "server": "192.178.24.14",
+          "server_port": null
+        },
+        {
+          "application": "NGAP",
+          "bytes": 1428,
+          "category": "5G core & O-RAN",
+          "client": "10.250.100.42",
+          "client_port": 44945,
+          "duration_s": 0.001038,
+          "first": 1781168381.595797,
+          "identified_by": "protocol",
+          "packets": 6,
+          "protocol": "sctp",
+          "server": "10.250.100.45",
+          "server_port": 36421
+        },
+        {
+          "application": "E2AP",
+          "bytes": 1252,
+          "category": "5G core & O-RAN",
+          "client": "10.250.100.42",
+          "client_port": 33134,
+          "duration_s": 0.000889,
+          "first": 1781168381.615284,
+          "identified_by": "protocol",
+          "packets": 6,
+          "protocol": "sctp",
+          "server": "10.250.100.45",
+          "server_port": 36421
+        },
+        {
+          "application": "NGAP",
+          "bytes": 1092,
+          "category": "5G core & O-RAN",
+          "client": "10.250.100.42",
+          "client_port": 35006,
+          "duration_s": 0.007906,
+          "first": 1781168381.5876,
+          "identified_by": "protocol",
+          "packets": 8,
+          "protocol": "sctp",
+          "server": "10.250.100.41",
+          "server_port": 38412
+        },
+        {
+          "application": "Unknown (TCP)",
+          "bytes": 941,
+          "category": "Unknown",
+          "client": "10.250.100.42",
+          "client_port": 5555,
+          "duration_s": 37.551516,
+          "first": 1781168342.474796,
+          "identified_by": "none",
+          "packets": 13,
+          "protocol": "tcp",
+          "server": "10.8.0.11",
+          "server_port": 14914
+        },
+        {
+          "application": "SSH",
+          "bytes": 768,
+          "category": "Remote access",
+          "client": "10.8.0.11",
+          "client_port": 57856,
+          "duration_s": 31.345356,
+          "first": 1781168349.1035,
+          "identified_by": "protocol",
+          "packets": 6,
+          "protocol": "tcp",
+          "server": "10.250.100.42",
+          "server_port": 22
+        },
+        {
+          "application": "DNS",
+          "bytes": 190,
+          "category": "Network services",
+          "client": "10.250.100.42",
+          "client_port": 35647,
+          "duration_s": 0.049126,
+          "first": 1781168349.029126,
+          "identified_by": "protocol",
+          "packets": 2,
+          "protocol": "udp",
+          "server": "10.250.100.1",
+          "server_port": 53
+        }
+      ],
+      "ips": [
+        {
+          "applications": [
+            {
+              "application": "Unknown (HTTP)",
+              "bytes": 21475,
+              "category": "Unknown",
+              "flows": 1
+            },
+            {
+              "application": "SSH",
+              "bytes": 16010,
+              "category": "Remote access",
+              "flows": 4
+            },
+            {
+              "application": "NGAP",
+              "bytes": 2520,
+              "category": "5G core & O-RAN",
+              "flows": 2
+            },
+            {
+              "application": "ICMP",
+              "bytes": 2156,
+              "category": "Network services",
+              "flows": 1
+            },
+            {
+              "application": "E2AP",
+              "bytes": 1252,
+              "category": "5G core & O-RAN",
+              "flows": 1
+            },
+            {
+              "application": "Unknown (TCP)",
+              "bytes": 941,
+              "category": "Unknown",
+              "flows": 1
+            },
+            {
+              "application": "DNS",
+              "bytes": 190,
+              "category": "Network services",
+              "flows": 1
+            }
+          ],
+          "bytes": 44544,
+          "flows": 11,
+          "ip": "10.250.100.42",
+          "role": "gNB",
+          "ue": false
+        },
+        {
+          "applications": [
+            {
+              "application": "Unknown (HTTP)",
+              "bytes": 21475,
+              "category": "Unknown",
+              "flows": 1
+            },
+            {
+              "application": "SSH",
+              "bytes": 16010,
+              "category": "Remote access",
+              "flows": 4
+            },
+            {
+              "application": "Unknown (TCP)",
+              "bytes": 941,
+              "category": "Unknown",
+              "flows": 1
+            }
+          ],
+          "bytes": 38426,
+          "flows": 6,
+          "ip": "10.8.0.11",
+          "role": "Unidentified",
+          "ue": false
+        },
+        {
+          "applications": [
+            {
+              "application": "NGAP",
+              "bytes": 1428,
+              "category": "5G core & O-RAN",
+              "flows": 1
+            },
+            {
+              "application": "E2AP",
+              "bytes": 1252,
+              "category": "5G core & O-RAN",
+              "flows": 1
+            }
+          ],
+          "bytes": 2680,
+          "flows": 2,
+          "ip": "10.250.100.45",
+          "role": "NEAR_RT_RIC",
+          "ue": false
+        },
+        {
+          "applications": [
+            {
+              "application": "ICMP",
+              "bytes": 2156,
+              "category": "Network services",
+              "flows": 1
+            }
+          ],
+          "bytes": 2156,
+          "flows": 1,
+          "ip": "192.178.24.14",
+          "role": null,
+          "ue": false
+        },
+        {
+          "applications": [
+            {
+              "application": "NGAP",
+              "bytes": 1092,
+              "category": "5G core & O-RAN",
+              "flows": 1
+            }
+          ],
+          "bytes": 1092,
+          "flows": 1,
+          "ip": "10.250.100.41",
+          "role": "AMF",
+          "ue": false
+        },
+        {
+          "applications": [
+            {
+              "application": "DNS",
+              "bytes": 190,
+              "category": "Network services",
+              "flows": 1
+            }
+          ],
+          "bytes": 190,
+          "flows": 1,
+          "ip": "10.250.100.1",
+          "role": "Unidentified",
+          "ue": false
+        }
+      ],
+      "totals": {
+        "bytes": 44544,
+        "flows": 11,
+        "frames": 228,
+        "identified_flows": 9,
+        "ipv6_frames": 0,
+        "other_frames": 8,
+        "ue_flows": 0
+      },
+      "truncated": {
+        "flows": false,
+        "ips": false
+      },
+      "version": 1
+    },
     "graph": {
       "categories": [
         {

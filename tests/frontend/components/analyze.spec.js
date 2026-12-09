@@ -8,6 +8,7 @@ import AnalyzePage from '~/pages/analyze.vue'
 import ProfileScanDialog from '~/components/analyze/ProfileScanDialog.vue'
 import UeSessionsTable from '~/components/analyze/UeSessionsTable.vue'
 import SignallingSection from '~/components/analyze/SignallingSection.vue'
+import ApplicationsSection from '~/components/analyze/ApplicationsSection.vue'
 import ClusteringSection from '~/components/analyze/ClusteringSection.vue'
 import RoleDetailsTable from '~/components/RoleDetailsTable.vue'
 import { formatDuration, groupUeSessions, maskIdentifier, scanByIp } from '~/utils/analysis'
@@ -123,6 +124,47 @@ describe('SignallingSection', () => {
     expect(wrapper.vm.show('999700000000001')).toBe('99970••••••0001')
     await wrapper.setData({ revealed: true })
     expect(wrapper.vm.show('999700000000001')).toBe('999700000000001')
+  })
+})
+
+const APPLICATIONS = {
+  version: 1,
+  totals: { frames: 10, bytes: 3000, flows: 4, identified_flows: 3, ue_flows: 1, ipv6_frames: 0, other_frames: 0 },
+  categories: [{ category: 'Music & audio', flows: 1, packets: 4, bytes: 1800, ue_flows: 0, ue_bytes: 0, ips: 2 }],
+  applications: [{ application: 'Spotify', category: 'Music & audio', flows: 1, packets: 4, bytes: 1800, ips: 2,
+                   first: 1, last: 2, identified_by: { 'server name': 1 } }],
+  ips: [
+    { ip: '10.16.0.50', ue: false, role: 'Unidentified', flows: 1, bytes: 1800,
+      applications: [{ application: 'Spotify', category: 'Music & audio', flows: 1, bytes: 1800 }] },
+    { ip: '10.45.0.7', ue: true, flows: 1, bytes: 400,
+      categories: [{ category: 'Video streaming', flows: 1, bytes: 400 }] },
+  ],
+  flows: [
+    { protocol: 'tcp', category: 'Music & audio', client: '10.16.0.50', client_port: 50000, server: '151.101.1.1',
+      server_port: 443, application: 'Spotify', bytes: 1800, packets: 4, first: 1, duration_s: 1, identified_by: 'server name' },
+    { protocol: 'tcp', category: 'Video streaming', client: '10.45.0.7', client_port: null, ue: true,
+      bytes: 400, packets: 1, first: 1, duration_s: 0, identified_by: 'server name', tunnelled: true },
+  ],
+  truncated: { ips: false, flows: false },
+}
+
+describe('ApplicationsSection', () => {
+  test('without a report it says so', () => {
+    expect(shallowMount(ApplicationsSection).text()).toContain('No applications report')
+  })
+
+  test('UE rows show categories and no server', () => {
+    const wrapper = shallowMount(ApplicationsSection, { propsData: { report: APPLICATIONS } })
+    expect(wrapper.vm.totals.map((t) => t.value)).toEqual([4, '75%', expect.any(String), 1])
+    expect(wrapper.vm.applicationRows[0].how).toBe('server name × 1')
+    const [pc, ue] = wrapper.vm.ipRows
+    expect(pc.top).toBe('Spotify')
+    expect(ue.parts).toEqual([{ name: 'Video streaming', category: '', bytes: 400, flows: 1 }])
+    const [spotify, ueFlow] = wrapper.vm.flowRows
+    expect(spotify.serverText).toBe('151.101.1.1:443')
+    expect(ueFlow.serverText).toBe('(UE traffic)')
+    expect(ueFlow.application).toBe('—')
+    expect(ueFlow.clientText).toBe('10.45.0.7')
   })
 })
 
@@ -269,7 +311,7 @@ describe('Analyze page', () => {
 
   test('the signalling report comes from the upload response', async () => {
     const json = jest.fn((path) => {
-      if (path === '/automated-analysis') return Promise.resolve({ ...UPLOAD, signalling: SIGNALLING })
+      if (path === '/automated-analysis') return Promise.resolve({ ...UPLOAD, signalling: SIGNALLING, applications: APPLICATIONS })
       return Promise.reject(new Error('not needed'))
     })
     const wrapper = mountPage(json)
@@ -278,6 +320,7 @@ describe('Analyze page', () => {
     await wrapper.vm.runFullAnalysis()
     expect(wrapper.vm.signalling).toBe(SIGNALLING)
     expect(wrapper.findComponent(SignallingSection).props('report')).toBe(SIGNALLING)
+    expect(wrapper.findComponent(ApplicationsSection).props('report')).toBe(APPLICATIONS)
   })
 
   test('a failing background section does not hide the rest', async () => {

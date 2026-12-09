@@ -15,6 +15,7 @@ import numpy as np
 
 import packet_table
 import settings
+import applications_report
 import signalling_report
 from db_setup import database_only_app
 from role_engine import get_or_compute_roles, roles_as_strings
@@ -61,6 +62,17 @@ def _pipeline_worker(pcap_file_path, model_name, result_queue, selected_ips=None
             except Exception:
                 logger.exception("Signalling report failed for %s", pcap_file_path)
                 warnings.append("The 5G signalling report could not be computed.")
+
+            # Applications per flow, per IP and per category; UE addresses
+            # (role UE) keep only categories. All roles, before any IP filter.
+            applications = None
+            try:
+                applications, application_warnings = applications_report.build(
+                    pcap_file_path, roles_as_strings(assessments))
+                warnings.extend(application_warnings)
+            except Exception:
+                logger.exception("Applications report failed for %s", pcap_file_path)
+                warnings.append("Application identification could not be computed.")
 
             # 4. Generate Summary Report
             summary = []
@@ -112,6 +124,8 @@ def _pipeline_worker(pcap_file_path, model_name, result_queue, selected_ips=None
             }
             if signalling is not None:
                 report["signalling"] = signalling
+            if applications is not None:
+                report["applications"] = applications
             # Only present when something went wrong, so normal reports keep
             # their exact shape.
             if warnings:

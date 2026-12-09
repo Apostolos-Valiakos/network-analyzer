@@ -43,6 +43,11 @@ responses:
             The 5G signalling report, as in POST /automated-analysis (omitted,
             with a warning, when it could not be computed). Holds subscriber
             identifiers (imsi).
+        applications:
+          type: object
+          description: >
+            Application identification, as in POST /run_pipeline (UE traffic
+            only by category).
         warnings:
           type: array
           description: Only present when part of the work failed while the rest succeeded.

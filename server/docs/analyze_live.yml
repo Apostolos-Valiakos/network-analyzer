@@ -37,6 +37,11 @@ responses:
           description: >
             The 5G signalling report, as in POST /run_pipeline. Holds
             subscriber identifiers (imsi).
+        applications:
+          type: object
+          description: >
+            Application identification, as in POST /run_pipeline (UE traffic
+            only by category).
         warnings:
           type: array
           items:

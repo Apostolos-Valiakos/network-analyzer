@@ -140,6 +140,7 @@ class TestCoreAnalysisWarnings:
 
         monkeypatch.setattr(Preprocess, "get_or_compute_roles", _roles)
         monkeypatch.setattr(Preprocess.signalling_report, "build", lambda p: ({"totals": {}}, []))
+        monkeypatch.setattr(Preprocess.applications_report, "build", lambda p, roles: ({"flows": []}, []))
 
         class _Queue(list):
             put = list.append
@@ -149,6 +150,7 @@ class TestCoreAnalysisWarnings:
         assert queue[0]["status"] == "success"
         assert queue[0]["warnings"] == ["partial roles"]
         assert queue[0]["signalling"] == {"totals": {}}
+        assert queue[0]["applications"] == {"flows": []}
 
     def test_signalling_report_failure_keeps_the_roles(self, app, fresh_db, tmp_path, monkeypatch):
         import Preprocess
@@ -162,6 +164,7 @@ class TestCoreAnalysisWarnings:
             raise ValueError("boom")
 
         monkeypatch.setattr(Preprocess.signalling_report, "build", _broken)
+        monkeypatch.setattr(Preprocess.applications_report, "build", lambda p, roles: _broken(p))
 
         class _Queue(list):
             put = list.append
@@ -169,8 +172,9 @@ class TestCoreAnalysisWarnings:
         queue = _Queue()
         Preprocess._pipeline_worker(str(tmp_path / "x.pcap"), "rule_based", queue)
         assert queue[0]["status"] == "success"
-        assert "signalling" not in queue[0]
-        assert queue[0]["warnings"] == ["The 5G signalling report could not be computed."]
+        assert "signalling" not in queue[0] and "applications" not in queue[0]
+        assert queue[0]["warnings"] == ["The 5G signalling report could not be computed.",
+                                        "Application identification could not be computed."]
 
 
 # ── Upload ────────────────────────────────────────────────────────────────────

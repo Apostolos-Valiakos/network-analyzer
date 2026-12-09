@@ -79,7 +79,7 @@ flows = requests.get(f"{BASE}/v1/network/statistics", headers=headers, timeout=3
   <tr><td><code>GET /v1/network/roles/latest</code></td><td>The latest live role snapshot: one row per IP with role, confidence and reasoning. The backend analyses the sensor's latest slice every minute by default (<code>source</code> is always <code>pcap</code>)</td><td><code>limit</code>, <code>format</code></td></tr>
   <tr><td><code>GET /v1/network/pcap/latest/full</code></td><td>The sensor's most recent capture file, full payloads (<code>.pcap</code>), up to about an hour of traffic</td><td>—</td></tr>
   <tr><td><code>GET /v1/network/pcap/headers</code></td><td>The traffic in a time window, packet headers only</td><td><code>start_time</code>, <code>end_time</code> (required)</td></tr>
-  <tr><td><code>POST /v1/analyze_live</code></td><td>Role analysis and <code>signalling</code> report of the latest live snapshot (5 per minute)</td><td>—</td></tr>
+  <tr><td><code>POST /v1/analyze_live</code></td><td>Role analysis, <code>signalling</code> and <code>applications</code> reports of the latest live snapshot (5 per minute)</td><td>—</td></tr>
 </table>
 <p>Captures are only kept for a limited time on the sensor (typically 6–24 hours). Example, the last 10 minutes:</p>
 <pre><code>END=$(date +%s); START=$((END - 600))
@@ -114,9 +114,9 @@ curl -s -H "Authorization: Bearer $TOKEN" -o roles_and_ports.csv "http://&lt;ser
 <h3 id="ep-analysis">Captures and analysis</h3>
 <table>
   <tr><th>Endpoint</th><th>Notes</th></tr>
-  <tr><td><code>POST /automated-analysis</code></td><td>Upload a <code>.pcap</code> (multipart field <code>file</code>): stores it and returns packet count, graph, roles, <code>role_details</code> (confidence, reasoning, pod), a <code>summary</code> (bytes, duration, IP count, top protocols), <code>ue_sessions</code> (subscriber identifiers), privacy records and <code>signalling</code> (the 5G signalling report, see below). 5 per minute</td></tr>
+  <tr><td><code>POST /automated-analysis</code></td><td>Upload a <code>.pcap</code> (multipart field <code>file</code>): stores it and returns packet count, graph, roles, <code>role_details</code> (confidence, reasoning, pod), a <code>summary</code> (bytes, duration, IP count, top protocols), <code>ue_sessions</code> (subscriber identifiers), privacy records, <code>signalling</code> (the 5G signalling report) and <code>applications</code> (application identification), both described below. 5 per minute</td></tr>
   <tr><td><code>GET /analyze-saved-pcap/{filename}</code></td><td>Packet count, conversation graph and per-IP protocol stacks (e.g. <code>sctp:ngap:nas-5gs</code>) of a stored capture</td></tr>
-  <tr><td><code>POST /run_pipeline</code></td><td>Role assessment of a stored capture, with confidence and reasoning, and its <code>signalling</code> report; optional <code>selected_ips</code> (narrows the roles, not the report). 10 per minute</td></tr>
+  <tr><td><code>POST /run_pipeline</code></td><td>Role assessment of a stored capture, with confidence and reasoning, and its <code>signalling</code> and <code>applications</code> reports; optional <code>selected_ips</code> (narrows the roles, not the report). 10 per minute</td></tr>
   <tr><td><code>GET /save_roles?file=&amp;type=json|csv</code></td><td>Role summary download</td></tr>
   <tr><td><code>GET /suggested_clusters?file=</code>, <code>POST /clustering</code></td><td>Suggested cluster count; agglomerative clustering with anomaly flags (10 per minute)</td></tr>
   <tr><td><code>POST /save-results</code>, <code>GET /clustering-output/{filename}</code></td><td>Save and download clustering results</td></tr>
@@ -137,12 +137,23 @@ curl -s -H "Authorization: Bearer $TOKEN" -o roles_and_ports.csv "http://&lt;ser
   <tr><td><code>ues</code></td><td>One per NGAP UE context: <code>label</code>, <code>gnb</code>, <code>amf</code>, <code>ran_ue_ngap_id</code>, <code>amf_ue_ngap_id</code>, <code>imsi</code> (when known; a subscriber identifier), <code>message_count</code>, <code>ciphered_count</code>, <code>timeline</code> (<code>time</code>, <code>direction</code> UL/DL, <code>ngap</code>, <code>nas</code>, <code>failure</code>)</td></tr>
   <tr><td><code>truncated</code></td><td>Which lists were cut: 50 UEs × 200 messages, 50 failures, 50 procedures. A warning says so too</td></tr>
 </table>
+<p id="applications">The <code>applications</code> report (object, omitted with a warning when it could not be computed). A flow (transport and both endpoints) is named by a protocol rule (DNS, DHCP, NGAP, PFCP…), else its TLS/QUIC server name or HTTP Host, else a DNS answer for its server address in the same capture, else its port; a name no rule knows becomes its domain with category <code>Unknown</code>. Rules: <code>server/app_rules.json</code>, plus <code>APP_RULES_FILE</code>. IPv4 only.</p>
+<table>
+  <tr><th>Key</th><th>Content</th></tr>
+  <tr><td><code>totals</code></td><td><code>frames</code>, <code>bytes</code>, <code>flows</code>, <code>identified_flows</code>, <code>ue_flows</code>, <code>ipv6_frames</code>, <code>other_frames</code> (counted, not analysed)</td></tr>
+  <tr><td><code>categories</code></td><td>One of 12 categories or <code>Unknown</code>: <code>flows</code>, <code>packets</code>, <code>bytes</code>, <code>ue_flows</code>, <code>ue_bytes</code>, <code>ips</code></td></tr>
+  <tr><td><code>applications</code></td><td><code>application</code>, <code>category</code>, <code>flows</code>, <code>packets</code>, <code>bytes</code>, <code>ips</code>, <code>first</code>, <code>last</code>, <code>identified_by</code> (count per method: <code>protocol</code>, <code>server name</code>, <code>http host</code>, <code>dns</code>, <code>port</code>, <code>none</code>)</td></tr>
+  <tr><td><code>ips</code></td><td>The 50 IPs with the most bytes: <code>ip</code>, <code>role</code>, <code>flows</code>, <code>bytes</code>, <code>applications</code>; for a UE (<code>"ue": true</code>) <code>categories</code> instead</td></tr>
+  <tr><td><code>flows</code></td><td>The 50 largest: <code>protocol</code>, <code>client</code>, <code>client_port</code>, <code>server</code>, <code>server_port</code>, <code>application</code>, <code>category</code>, <code>server_name</code>, <code>bytes</code>, <code>packets</code>, <code>first</code>, <code>duration_s</code>, <code>identified_by</code>, <code>tunnelled</code></td></tr>
+  <tr><td><code>truncated</code></td><td><code>ips</code>, <code>flows</code>; a warning says so too</td></tr>
+</table>
+<p>UE traffic (flows inside GTP-U tunnels, and flows of an IP whose role is UE) keeps only its category: no application name, server name or server address, in any list. The GTP-U tunnel itself is the application <code>5G user plane (GTP-U)</code>, so tunnelled bytes count in the tunnel and in the UE flow inside it.</p>
 
 <h3 id="ep-other">History, users, internal</h3>
 <table>
   <tr><td><code>GET /v1/history/pcaps</code>, <code>/generated</code>, <code>/clusters</code></td><td>Your uploads, generated captures, clustering results</td></tr>
   <tr><td><code>GET /v1/history/pcap/{id}/result</code>, <code>/cluster/{id}/result</code></td><td>Stored result</td></tr>
-  <tr><td><code>POST /v1/history/pcap/{id}/reanalyze</code>, <code>DELETE /v1/history/pcap/{id}</code>, <code>DELETE /v1/history/cluster/{id}</code></td><td>Re-run (5 per minute; the stored result then also has <code>signalling</code>) and delete</td></tr>
+  <tr><td><code>POST /v1/history/pcap/{id}/reanalyze</code>, <code>DELETE /v1/history/pcap/{id}</code>, <code>DELETE /v1/history/cluster/{id}</code></td><td>Re-run (5 per minute; the stored result then also has <code>signalling</code> and <code>applications</code>) and delete</td></tr>
   <tr><td><code>GET /auth/users</code>, <code>POST /auth/register</code>, <code>DELETE /auth/users/{id}</code></td><td>Admins only</td></tr>
   <tr><td><code>POST /v1/ingest/zeek</code></td><td>Internal: the sensor posts flows with the <code>X-Internal-Token</code> header, not a login token</td></tr>
   <tr><td><code>POST /v1/ingest/hubble</code></td><td>Internal: the sensor's Hubble agent (or, without Hubble, its Kubernetes API agent with <code>"source": "k8s-api"</code>) posts which pod or Service owned which IP, and flows per minute, with the same header</td></tr>
