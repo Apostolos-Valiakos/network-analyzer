@@ -26,7 +26,6 @@ from models import db as _db, User
 ALL_TABLES = {
     "users", "pcap_files", "flow_statistics", "role_snapshots",
     "ip_roles", "ue_sessions", "cluster_results",
-    "dpi_evidence_windows", "dpi_identities",
     "pod_ip_sightings", "service_ip_sightings", "hubble_flows",
 }
 _POSTGRES_URL = os.environ.get("PENM_TEST_POSTGRES_URL")
@@ -143,6 +142,28 @@ def test_older_database_gets_missing_columns_and_keeps_rows(migration_app):
             "JOIN pcap_files p ON p.user_id = u.id JOIN ip_roles r ON r.pcap_id = p.id"
         )).one()
     assert (row[0], bool(row[1]), row[2], row[3], row[4]) == ("old", False, "upload", "AMF", "")
+
+
+def test_0005_removes_the_live_dpi_tables_and_snapshots(migration_app):
+    """A database that ran the sensor's live DPI: its two tables go, and only
+    the 'dpi' role snapshots are deleted."""
+    from flask_migrate import upgrade
+
+    upgrade(directory=db_setup.MIGRATIONS_DIR, revision="0004")
+    assert {"dpi_evidence_windows", "dpi_identities"} <= _tables()
+    _execute(
+        "INSERT INTO role_snapshots (ts, ip_address, role, confidence, reasoning, source) "
+        "VALUES (1.0, '10.0.0.1', 'AMF', 0.95, 'x', 'dpi')",
+        "INSERT INTO role_snapshots (ts, ip_address, role, confidence, reasoning, source) "
+        "VALUES (2.0, '10.0.0.2', 'SMF', 0.95, 'x', 'pcap')",
+    )
+
+    db_setup.apply_migrations()
+
+    assert not ({"dpi_evidence_windows", "dpi_identities"} & _tables())
+    with _db.engine.connect() as connection:
+        rows = connection.execute(sa.text("SELECT ip_address, source FROM role_snapshots")).all()
+    assert [tuple(r) for r in rows] == [("10.0.0.2", "pcap")]
 
 
 def test_upgrading_again_changes_nothing(migration_app):

@@ -5,13 +5,12 @@
 #
 # Settings come from sensor.env next to this script (copy sensor.env.example
 # and chmod 600 it: it holds the shared secret). A variable already set in
-# the environment wins over the file, e.g. DPI_ENABLED=true ./start_sensor.sh enp0s3
+# the environment wins over the file, e.g. ENABLE_PUBLISHER=false ./start_sensor.sh enp0s3
 #
 #   SECRET_TOKEN      required, same value as SECRET_TOKEN in the backend's .env
 #   HOST_API_URL      required, the backend's flow ingest URL,
 #                     e.g. http://<backend-ip>:5555/v1/ingest/zeek
 #   HOST_IP           this machine's address (default: the first of hostname -I)
-#   DPI_ENABLED       "true" starts dpi_agent.py (live DPI; needs tshark)
 #   ENABLE_PUBLISHER  "false" skips publisher.py (Real Time page, port 5002)
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -57,7 +56,6 @@ need_module() {
         || fail "$1 is missing. Copy server/$1 from the repository into $SCRIPT_DIR."
 }
 need_module pcap_repair.py
-[ "${DPI_ENABLED:-false}" = "true" ] && need_module role_evidence.py
 
 PCAP_DIR="$SCRIPT_DIR/generated_pcaps"
 
@@ -112,18 +110,8 @@ if [ "${ENABLE_PUBLISHER:-true}" = "true" ]; then
     PUBLISHER_PID=$!
 fi
 
-# Live DPI (role evidence to /v1/ingest/dpi). Needs tshark and permission to
-# capture (like dumpcap above).
-DPI_PID=""
-if [ "${DPI_ENABLED:-false}" = "true" ]; then
-    echo -e "\n[*] Starting DPI Agent... (log: dpi_agent.log)"
-    CAPTURE_INTERFACE="$INTERFACE" CAPTURE_EXCLUDE="$FILTER" \
-        python3 dpi_agent.py > dpi_agent.log 2>&1 &
-    DPI_PID=$!
-fi
-
 stop_all() {
-    sudo kill $DUMPCAP_PID $ZEEK_PID $PCAP_PID $AGENT_PID $PUBLISHER_PID $DPI_PID 2>/dev/null
+    sudo kill $DUMPCAP_PID $ZEEK_PID $PCAP_PID $AGENT_PID $PUBLISHER_PID 2>/dev/null
 }
 
 # The backend needs pcap_server.py (port 5005): stop at once if it died.
@@ -134,13 +122,10 @@ if ! kill -0 $PCAP_PID 2>/dev/null; then
     stop_all
     exit 1
 fi
-for check in "publisher.py:$PUBLISHER_PID:publisher.log" "dpi_agent.py:$DPI_PID:dpi_agent.log"; do
-    name="${check%%:*}"; rest="${check#*:}"; pid="${rest%%:*}"; log="${rest#*:}"
-    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
-        echo -e "\n[!] $name exited at start-up (the rest keeps running). Last lines of $log:"
-        tail -10 "$log"
-    fi
-done
+if [ -n "$PUBLISHER_PID" ] && ! kill -0 "$PUBLISHER_PID" 2>/dev/null; then
+    echo -e "\n[!] publisher.py exited at start-up (the rest keeps running). Last lines of publisher.log:"
+    tail -10 publisher.log
+fi
 
 echo -e "\n------------------------------------------------"
 echo -e "\nSensor is active! Press [CTRL+C] to stop."

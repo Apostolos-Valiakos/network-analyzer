@@ -32,7 +32,6 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
-import live_roles
 import role_fusion
 import settings
 from models import ProfileScanJob, RoleSnapshot, db, utc_now
@@ -100,10 +99,10 @@ def parse_request(body: Any) -> Dict[str, Any]:
             raise BadRequest('pcap_file_path is required for source "pcap"')
         params["pcap_file_path"] = path
     else:
+        # Live roles come only from the sensor's capture snapshots now.
         snapshot_source = body.get("snapshot_source")
-        if snapshot_source is not None and snapshot_source not in live_roles.SOURCES:
-            raise BadRequest("snapshot_source must be pcap or dpi")
-        params["snapshot_source"] = snapshot_source
+        if snapshot_source not in (None, "pcap"):
+            raise BadRequest("snapshot_source must be pcap: live DPI snapshots no longer exist")
     roles = _string_list(body, "roles")
     ips = _string_list(body, "ips")
     if ips:
@@ -229,7 +228,10 @@ def _profile(params, pcap_path, warnings) -> Tuple[Dict[str, Dict[str, Any]], Di
         role_fusion.annotate_capture(details, pcap_path, warnings)
         return details, {"source": "pcap", "pcap_file": os.path.basename(pcap_path)}
 
-    ts, source = live_roles.latest_snapshot(params.get("snapshot_source"))
+    source = "pcap"
+    ts = db.session.query(db.func.max(RoleSnapshot.ts)).filter(
+        RoleSnapshot.source == source
+    ).scalar()
     if ts is None:
         raise JobFailed("No live role snapshot yet: the sensor has not delivered one.")
     rows = RoleSnapshot.query.filter_by(ts=ts, source=source).all()
@@ -238,8 +240,7 @@ def _profile(params, pcap_path, warnings) -> Tuple[Dict[str, Dict[str, Any]], Di
                        "reasoning": r.reasoning or ""}
         for r in rows
     }
-    span = (live_roles.role_window_seconds() if source == live_roles.SOURCE_DPI
-            else float(os.getenv("SNAPSHOT_INTERVAL_SECONDS", "300")))
+    span = settings.snapshot_interval_seconds()
     role_fusion.annotate(details, ts - span, ts, warnings)
     return details, {"source": "live", "snapshot_source": source, "snapshot_ts": ts}
 

@@ -85,7 +85,7 @@ def live_roles(app, rows):
     with app.app_context():
         for ip, role in rows.items():
             db.session.add(RoleSnapshot(ts=ts, ip_address=ip, role=role, confidence=0.9,
-                                        reasoning=f"{role} evidence", source="dpi"))
+                                        reasoning=f"{role} evidence", source="pcap"))
         db.session.commit()
     return ts
 
@@ -109,6 +109,7 @@ class TestRequest:
         ({"source": "live", "profile": "aggressive"}, "profile"),
         ({"source": "pcap"}, "pcap_file_path"),
         ({"source": "live", "snapshot_source": "zeek"}, "snapshot_source"),
+        ({"source": "live", "snapshot_source": "dpi"}, "live DPI snapshots no longer exist"),
         ({"source": "live", "roles": "AMF"}, "roles"),
         ({"source": "live", "ips": ["10.0.0.1", "not-an-ip"]}, "not an IP"),
     ])
@@ -118,7 +119,7 @@ class TestRequest:
 
     def test_defaults(self):
         assert profile_scan.parse_request({"source": "live"}) == {
-            "source": "live", "profile": "deep", "snapshot_source": None, "roles": None, "ips": None}
+            "source": "live", "profile": "deep", "roles": None, "ips": None}
 
     def test_requires_auth(self, client):
         assert client.post(URL, json={"source": "live"}).status_code == 401
@@ -152,7 +153,7 @@ class TestLiveJob:
         assert result["summary"] == {"profiled": 4, "scanned": 3, "responding": 2,
                                      "open_ports": 2, "cves": 1}
         assert result["roles_from"]["source"] == "live"
-        assert result["roles_from"]["snapshot_source"] == "dpi"
+        assert result["roles_from"]["snapshot_source"] == "pcap"
         assert "warnings" not in job
 
     def test_roles_and_ips_narrow_the_targets(self, client, app, admin_headers, sensor):

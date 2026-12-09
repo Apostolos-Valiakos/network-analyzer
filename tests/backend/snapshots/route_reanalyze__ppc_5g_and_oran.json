@@ -111,6 +111,9 @@
   "same_output_with": [
     {
       "tshark": "4.4"
+    },
+    {
+      "tshark": "5.0"
     }
   ]
 }

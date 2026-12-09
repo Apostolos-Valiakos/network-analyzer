@@ -44,8 +44,8 @@ parameters:
           example: "capture_20261127.pcap"
         snapshot_source:
           type: string
-          enum: [pcap, dpi]
-          description: For source "live" only; which live snapshot to use. Default as GET /v1/network/roles/latest (DPI while fresh, else pcap).
+          enum: [pcap]
+          description: For source "live" only; optional, "pcap" is the only snapshot source (live DPI was removed).
         profile:
           type: string
           enum: [fast, deep, vuln]

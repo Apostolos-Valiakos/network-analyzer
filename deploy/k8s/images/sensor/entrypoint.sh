@@ -18,9 +18,6 @@
 #   RING_SECONDS        length of one ring file (default 3600)
 #   ZEEK_RESTART_SECONDS  how often conn.log starts afresh (default 86400)
 #   ENABLE_PUBLISHER    "true" starts publisher.py for the Real Time page
-#   DPI_ENABLED         "true" starts dpi_agent.py (live DPI, POST /v1/ingest/dpi);
-#                       it reads DPI_WINDOW_SECONDS, DPI_SNAPLEN_UP and the other
-#                       DPI_* settings described in dpi_agent.py
 #   HUBBLE_ENABLED      "true" starts hubble_agent.py (pod identities from Hubble
 #                       Relay, POST /v1/ingest/hubble); the Relay's address is
 #                       left out of the capture
@@ -30,8 +27,8 @@
 #                       the Kubernetes API, for clusters without a reachable
 #                       Hubble Relay); reads K8S_NAMESPACES; the API server's
 #                       Service address is left out of the capture
-#   HOST_API_URL, SECRET_TOKEN  used by zeek_agent.py, dpi_agent.py,
-#                       hubble_agent.py, k8s_api_agent.py and pcap_server.py
+#   HOST_API_URL, SECRET_TOKEN  used by zeek_agent.py, hubble_agent.py,
+#                       k8s_api_agent.py and pcap_server.py
 
 set -u
 
@@ -46,7 +43,6 @@ RETENTION_MINUTES="${RETENTION_MINUTES:-1440}"
 RING_SECONDS="${RING_SECONDS:-3600}"
 ZEEK_RESTART_SECONDS="${ZEEK_RESTART_SECONDS:-86400}"
 ENABLE_PUBLISHER="${ENABLE_PUBLISHER:-true}"
-DPI_ENABLED="${DPI_ENABLED:-false}"
 HUBBLE_ENABLED="${HUBBLE_ENABLED:-false}"
 HUBBLE_SERVER="${HUBBLE_SERVER:-hubble-relay.kube-system.svc.cluster.local:80}"
 export HUBBLE_SERVER
@@ -81,7 +77,7 @@ build_filter() {
     echo "${joined//&/ and }"
 }
 
-DUMPCAP_PID="" ZEEK_PID="" AGENT_PID="" PCAP_SERVER_PID="" PUBLISHER_PID="" DPI_PID="" HUBBLE_PID="" K8S_API_PID=""
+DUMPCAP_PID="" ZEEK_PID="" AGENT_PID="" PCAP_SERVER_PID="" PUBLISHER_PID="" HUBBLE_PID="" K8S_API_PID=""
 
 start_dumpcap() {
     # Ring files rotate by time so pcap_server can pick them by window. A new
@@ -102,13 +98,6 @@ start_zeek() {
     AGENT_PID=$!
     ZEEK_STARTED=$(date +%s)
     cd "$SENSOR_DIR" || exit 1
-}
-
-start_dpi() {
-    # Same exclusions as dumpcap and Zeek; the agent adds the protocol filters.
-    [ "$DPI_ENABLED" = "true" ] || return 0
-    CAPTURE_EXCLUDE="$FILTER" python3 "$SENSOR_DIR/dpi_agent.py" &
-    DPI_PID=$!
 }
 
 start_hubble() {
@@ -140,7 +129,7 @@ alive() {
 
 shutdown() {
     log "stopping"
-    stop "$K8S_API_PID" "$HUBBLE_PID" "$DPI_PID" "$PUBLISHER_PID" "$PCAP_SERVER_PID" "$AGENT_PID" "$ZEEK_PID" "$DUMPCAP_PID"
+    stop "$K8S_API_PID" "$HUBBLE_PID" "$PUBLISHER_PID" "$PCAP_SERVER_PID" "$AGENT_PID" "$ZEEK_PID" "$DUMPCAP_PID"
     exit 0
 }
 trap shutdown TERM INT
@@ -151,7 +140,6 @@ log "interface=$CAPTURE_INTERFACE filter: ${FILTER:-<none>}"
 
 start_dumpcap
 start_zeek
-start_dpi
 start_hubble
 start_k8s_api
 PORT=5005 python3 "$SENSOR_DIR/pcap_server.py" &
@@ -165,9 +153,9 @@ while true; do
     sleep 30 &
     wait $!
 
-    if ! alive "$DUMPCAP_PID" "$ZEEK_PID" "$AGENT_PID" "$PCAP_SERVER_PID" ${PUBLISHER_PID:+"$PUBLISHER_PID"} ${DPI_PID:+"$DPI_PID"} ${HUBBLE_PID:+"$HUBBLE_PID"} ${K8S_API_PID:+"$K8S_API_PID"}; then
+    if ! alive "$DUMPCAP_PID" "$ZEEK_PID" "$AGENT_PID" "$PCAP_SERVER_PID" ${PUBLISHER_PID:+"$PUBLISHER_PID"} ${HUBBLE_PID:+"$HUBBLE_PID"} ${K8S_API_PID:+"$K8S_API_PID"}; then
         log "a component exited; stopping so Kubernetes restarts the pod"
-        stop "$K8S_API_PID" "$HUBBLE_PID" "$DPI_PID" "$PUBLISHER_PID" "$PCAP_SERVER_PID" "$AGENT_PID" "$ZEEK_PID" "$DUMPCAP_PID"
+        stop "$K8S_API_PID" "$HUBBLE_PID" "$PUBLISHER_PID" "$PCAP_SERVER_PID" "$AGENT_PID" "$ZEEK_PID" "$DUMPCAP_PID"
         exit 1
     fi
 
@@ -176,10 +164,9 @@ while true; do
         EXCLUDED=$now_excluded
         FILTER=$(build_filter "$EXCLUDED")
         log "PENM pod IPs changed; restarting capture with filter: ${FILTER:-<none>}"
-        stop "$DPI_PID" "$AGENT_PID" "$ZEEK_PID" "$DUMPCAP_PID"
+        stop "$AGENT_PID" "$ZEEK_PID" "$DUMPCAP_PID"
         start_dumpcap
         start_zeek
-        start_dpi
     elif [ $(( $(date +%s) - ZEEK_STARTED )) -ge "$ZEEK_RESTART_SECONDS" ]; then
         log "daily restart of Zeek and the flow shipper"
         stop "$AGENT_PID" "$ZEEK_PID"

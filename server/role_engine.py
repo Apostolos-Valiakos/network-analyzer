@@ -36,7 +36,7 @@ from flask import has_app_context
 
 import packet_table
 from models import db, PcapFile, IpRole
-# Stage 1 and 2 live in role_evidence (shared with the sensor's dpi_agent).
+# Stage 1 and 2 live in role_evidence (no Flask or database imports).
 # Only names this module uses, or tests import from it, are listed here.
 from role_evidence import (  # noqa: F401
     E2AP_PORTS,

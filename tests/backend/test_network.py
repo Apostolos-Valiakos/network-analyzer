@@ -155,6 +155,25 @@ class TestLatestRoles:
         assert len(res.get_json()) == 2
 
 
+class TestLatestRolesSource:
+    """Snapshots come only from the sensor's captures: source=pcap works,
+    source=dpi (the removed live DPI) is a clear 400."""
+
+    def test_pcap_is_accepted(self, client, app, admin_headers):
+        _insert_snapshot(app, ts_float=1000.0, ip="1.1.1.1", role="AMF")
+        res = client.get("/v1/network/roles/latest?format=json&source=pcap", headers=admin_headers)
+        assert res.status_code == 200
+        assert [r["source"] for r in res.get_json()] == ["pcap"]
+
+    def test_dpi_is_refused(self, client, admin_headers):
+        res = client.get("/v1/network/roles/latest?format=json&source=dpi", headers=admin_headers)
+        assert res.status_code == 400
+        assert "live DPI" in res.get_json()["error"]
+
+    def test_the_dpi_ingest_route_is_gone(self, client):
+        assert client.post("/v1/ingest/dpi", json={}).status_code == 404
+
+
 # ── GET /v1/network/export ────────────────────────────────────────────────────
 
 

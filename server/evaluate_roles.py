@@ -3,7 +3,7 @@ Evaluates the stored role snapshots against Kubernetes (Phase 6).
 
 On the testbed, Kubernetes knows what each pod is: its labels and names
 (k8s_role_hints.json) give the role each pod's IP should have. This compares
-the role snapshots of a period, per source (live DPI and pcap), with that
+the role snapshots of a period, per source, with that
 ground truth:
   - precision per predicted role and recall per true role, over every
     snapshot row whose IP belonged to a pod with a hint at the time;
@@ -11,7 +11,7 @@ ground truth:
   - re-identification time: for every pod that started on an IP during the
     period (first sighting, e.g. after a restart), the delay until the first
     snapshot that gave that IP the right role. Snapshots are taken every
-    window (DPI) or interval (pcap), so the delay is at least that long.
+    SNAPSHOT_INTERVAL_SECONDS, so the delay is at least that long.
 
 Run on the backend (needs DATABASE_URL), e.g. in the backend container:
     python evaluate_roles.py --hours 24                # Markdown report

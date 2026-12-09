@@ -8,11 +8,11 @@ Checks that PENM sees the Kubernetes testbed: run it on the VM.
 
 What it checks (each line PASS, WARN or FAIL; exit code 1 on any FAIL):
   pods       team-5g and team-penm pods are Running and ready
-  sensor     the sensor's agents (DPI, Hubble, Kubernetes API, Zeek shipper)
+  sensor     the sensor's agents (Hubble, Kubernetes API, Zeek shipper)
              logged no restarts or delivery failures in the last 20 minutes
   flows      Zeek flows of the last 15 minutes reached the database, include
              team-5g pods, and none involve PENM's own pods
-  roles      the latest pcap and DPI role snapshots are recent, and each
+  roles      the latest role snapshot is recent, and each
              team-5g pod (or its Service address) got the role it should have
   k8s        role rows carry the pod behind the IP (Hubble or the API agent),
              and no row is flagged k8s_mismatch
@@ -21,7 +21,7 @@ Optional:
                   the NRF, so NG Setup, E2 Setup, PFCP association and NRF
                   registrations happen again, then waits for snapshots taken
                   after that. Without a UE, NGAP and E2AP are silent after
-                  setup, so a 5-minute snapshot only sees them right after one.
+                  setup, so a snapshot only sees them right after one.
                   The AMF, NRF, SCP, UPF and FlexRIC are not restarted (the CU
                   does not reconnect to a restarted AMF or RIC).
   --analyze-live  POST /v1/analyze_live (the full pipeline on the latest
@@ -73,7 +73,6 @@ TRIGGER = ["srsran-gnb", "open5gs-smf", "open5gs-ausf", "open5gs-udm", "open5gs-
 # Sensor log lines that mean trouble (agent restarts, lost deliveries).
 SENSOR_PROBLEMS = [
     r"hubble observe exited",
-    r"tshark \(.*\) exited",
     r"Backend unreachable",
     r"Backend answered \d+",
     r"rejected a batch",
@@ -193,10 +192,7 @@ def check_sensor():
         for pattern in SENSOR_PROBLEMS:
             if re.search(pattern, line):
                 problems.setdefault(pattern, line.strip())
-    # dpi_agent logs tshark's memory every 5 minutes; the other agents only
-    # log at start-up and on problems, so their silence is normal.
-    if "dpi_agent" not in logs:
-        report("WARN", "sensor", "no dpi_agent lines in the last 20 minutes (DPI_ENABLED?)")
+    # The agents log at start-up and on problems only, so silence is normal.
     if problems:
         for line in problems.values():
             report("WARN", "sensor", line[:160])
@@ -223,65 +219,60 @@ def check_flows(api, five_g, penm):
         report("PASS", "flows", "no flows of PENM's own pods (capture exclusion works)")
 
 
-def latest_roles(api, source):
-    status, rows = api.call("GET", f"/v1/network/roles/latest?format=json&source={source}")
+def latest_roles(api):
+    status, rows = api.call("GET", "/v1/network/roles/latest?format=json")
     if status != 200:
-        report("FAIL", "roles", f"latest {source} roles answered {status}")
+        report("FAIL", "roles", f"latest roles answered {status}")
         return []
     return rows or []
 
 
-def check_roles(api, five_g, source, max_age):
-    rows = latest_roles(api, source)
+def check_roles(api, five_g, max_age):
+    rows = latest_roles(api)
     if not rows:
-        report("FAIL" if source == "pcap" else "WARN", "roles",
-               f"no {source} role snapshot yet" + (" (DPI_ENABLED?)" if source == "dpi" else ""))
+        report("FAIL", "roles", "no role snapshot yet (SNAPSHOT_ENABLED, SENSOR_URL?)")
         return {}
     age = time.time() - float(rows[0]["ts"])
     report("PASS" if age <= max_age else "WARN", "roles",
-           f"{source}: {len(rows)} IPs, snapshot {age:.0f} s old")
+           f"{len(rows)} IPs, snapshot {age:.0f} s old")
     by_ip = {r["id.orig_h"]: r for r in rows}
 
     with_k8s = [r for r in rows if r.get("k8s")]
     mismatched = [r for r in rows if (r.get("k8s") or {}).get("k8s_mismatch")]
     if with_k8s:
-        report("PASS", "k8s", f"{source}: {len(with_k8s)}/{len(rows)} rows name their pod or Service")
+        report("PASS", "k8s", f"{len(with_k8s)}/{len(rows)} rows name their pod or Service")
     else:
-        report("WARN", "k8s", f"{source}: no row carries a pod (Hubble / k8s_api_agent not reporting?)")
+        report("WARN", "k8s", "no row carries a pod (Hubble / k8s_api_agent not reporting?)")
     for r in mismatched:
         k = r["k8s"]
-        report("WARN", "k8s", f"{source}: {r['id.orig_h']} is {r['role']} but pod {k.get('pod')} "
+        report("WARN", "k8s", f"{r['id.orig_h']} is {r['role']} but pod {k.get('pod')} "
                               f"suggests {k.get('hint_role')}")
     return by_ip
 
 
-def role_table(five_g, svc, pcap, dpi):
-    """One line per team-5g pod: its expected role and what each source says.
+def role_table(five_g, svc, roles_by_ip):
+    """One line per team-5g pod: its expected role and the role PENM found.
     A pod's traffic may land on its Service address (pre-DNAT capture), so
     that address counts for the pod too."""
     svc_by_name = {}
     for ip, name in svc.items():
         svc_by_name.setdefault(name, []).append(ip)
     print()
-    print(f"{'pod':<34} {'expected':<14} {'pcap':<16} {'dpi':<16}")
+    print(f"{'pod':<34} {'expected':<14} {'found':<16}")
     for p in sorted(five_g, key=lambda x: x["name"]):
         token, roles = expected_roles(p["name"])
         if roles is None:
             continue
         addresses = [p["ip"]] + [ip for name, ips in svc_by_name.items()
                                  if expected_roles(name)[0] == token for ip in ips]
-        got = {}
-        for label, rows in (("pcap", pcap), ("dpi", dpi)):
-            found = [rows[a]["role"] for a in addresses if a in rows]
-            got[label] = found[0] if found else "-"
-        print(f"{p['name']:<34} {'/'.join(sorted(roles)):<14} {got['pcap']:<16} {got['dpi']:<16}")
-        wrong = {s: g for s, g in got.items() if g not in roles and g not in ("-", "Unidentified")}
+        found = [roles_by_ip[a]["role"] for a in addresses if a in roles_by_ip]
+        got = found[0] if found else "-"
+        print(f"{p['name']:<34} {'/'.join(sorted(roles)):<14} {got:<16}")
         expected = "/".join(sorted(roles))
-        if wrong:
-            report("FAIL", "roles", f"{p['name']}: expected {expected}, got "
-                                    + ", ".join(f"{g} ({s})" for s, g in wrong.items()))
-        elif not any(g in roles for g in got.values()):
-            why = "Unidentified" if "Unidentified" in got.values() else "no traffic in the snapshots"
+        if got not in roles and got not in ("-", "Unidentified"):
+            report("FAIL", "roles", f"{p['name']}: expected {expected}, got {got}")
+        elif got not in roles:
+            why = "Unidentified" if got == "Unidentified" else "no traffic in the snapshot"
             report("WARN", "roles", f"{p['name']}: expected {expected}, {why} (try --trigger)")
         else:
             report("PASS", "roles", f"{p['name']}: {expected}")
@@ -303,16 +294,12 @@ def trigger():
 
 def wait_for_snapshots(api, since, timeout):
     deadline = time.time() + timeout
-    pending = {"pcap", "dpi"}
-    while pending and time.time() < deadline:
-        for source in list(pending):
-            status, rows = api.call("GET", f"/v1/network/roles/latest?format=json&source={source}&limit=1")
-            if status == 200 and rows and float(rows[0]["ts"]) > since + 30:
-                pending.discard(source)
-        if pending:
-            time.sleep(20)
-    if pending:
-        report("WARN", "roles", f"no new {'/'.join(sorted(pending))} snapshot within {timeout // 60} min")
+    while time.time() < deadline:
+        status, rows = api.call("GET", "/v1/network/roles/latest?format=json&limit=1")
+        if status == 200 and rows and float(rows[0]["ts"]) > since + 30:
+            return
+        time.sleep(20)
+    report("WARN", "roles", f"no new snapshot within {timeout // 60} min")
 
 
 def analyze_live(api):
@@ -356,10 +343,9 @@ def main():
     five_g, penm = check_pods()
     check_sensor()
     check_flows(api, five_g, penm)
-    interval = int(os.environ.get("SNAPSHOT_INTERVAL_SECONDS", "300"))
-    pcap = check_roles(api, five_g, "pcap", max_age=2 * interval + 120)
-    dpi = check_roles(api, five_g, "dpi", max_age=300)
-    role_table(five_g, services(NS_5G), pcap, dpi)
+    interval = max(60, int(os.environ.get("SNAPSHOT_INTERVAL_SECONDS", "60")))
+    roles_by_ip = check_roles(api, five_g, max_age=2 * interval + 120)
+    role_table(five_g, services(NS_5G), roles_by_ip)
     if args.analyze_live:
         analyze_live(api)
     if args.evaluate:
