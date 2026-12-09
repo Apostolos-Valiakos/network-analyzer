@@ -232,7 +232,7 @@ def automated_analysis():
         }
         if summary is not None:
             response["summary"] = summary
-        for key in ("signalling", "applications"):
+        for key in ("signalling", "applications", "findings"):
             if key in stored_result:
                 response[key] = stored_result[key]
         if warnings:

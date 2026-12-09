@@ -141,6 +141,23 @@ responses:
             server address. At most 50 IPs and 50 flows (the largest); totals
             stay exact and a warning says what was cut. Rules:
             server/app_rules.json, plus APP_RULES_FILE if set.
+        findings:
+          type: object
+          description: >
+            Security findings from the decoded signalling (omitted, with a
+            warning, when they could not be computed). One finding per rule and
+            target: rule, severity (high / medium / low), title, explanation,
+            target (a UE: ue label, gnb, amf, imsi when known; or an IP pair:
+            src, dst, plus src_role for sbi_from_non_nf), count, first, last,
+            evidence (up to 5 example messages with times; SBI paths templated)
+            and details. Rules: nas_null_integrity, imsi_in_clear,
+            sbi_from_non_nf (loopback callers excluded) [high];
+            nas_null_ciphering, identity_in_clear, sbi_subscriber_id,
+            sbi_refused, authentication_failures (3 or more per UE),
+            sbi_cleartext [medium]; setup_failure, ngap_error_indications (10
+            or more per gNB-AMF link) [low]. "totals" (findings, by_severity,
+            by_rule) count all findings; "findings" lists the 50 most severe;
+            "truncated".
         privacy_records:
           type: array
           description: Privacy records of the capture (as /privacy-records).

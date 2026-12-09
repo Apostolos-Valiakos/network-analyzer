@@ -161,6 +161,16 @@
         <SignallingSection :report="signalling" />
       </v-card>
 
+      <!-- Security findings -->
+      <v-card class="themed-card rounded-xl pa-5 mb-5">
+        <div class="text-h6 font-weight-bold mb-1">Security findings</div>
+        <p class="text-caption text-dim mb-3">
+          Weaknesses seen in the signalling: security switched off, identities in
+          clear, unprotected or refused SBI, repeated failures.
+        </p>
+        <FindingsSection :report="findings" />
+      </v-card>
+
       <!-- Applications -->
       <v-card class="themed-card rounded-xl pa-5 mb-5">
         <div class="text-h6 font-weight-bold mb-1">Applications</div>
@@ -214,6 +224,7 @@
 
 <script>
 import ApplicationsSection from "@/components/analyze/ApplicationsSection.vue";
+import FindingsSection from "@/components/analyze/FindingsSection.vue";
 import ClusteringSection from "@/components/analyze/ClusteringSection.vue";
 import ProfileScanDialog from "@/components/analyze/ProfileScanDialog.vue";
 import SignallingSection from "@/components/analyze/SignallingSection.vue";
@@ -231,6 +242,7 @@ const CACHE_KEY = "analyze:latest";
 export default {
   components: {
     ApplicationsSection,
+    FindingsSection,
     ClusteringSection,
     SignallingSection,
     NetworkGraph,
@@ -288,6 +300,9 @@ export default {
     },
     applications() {
       return (this.response && this.response.applications) || null;
+    },
+    findings() {
+      return (this.response && this.response.findings) || null;
     },
     signalling() {
       return (this.response && this.response.signalling) || null;

@@ -154,6 +154,22 @@ def test_signalling_report(capture, capture_copy, snapshot):
 
 
 @needs_tshark
+def test_findings_report(capture, capture_copy, snapshot):
+    """Security findings with the roles of the same capture: sample.pcap's UE
+    sends a null-scheme SUCI and gets 5G-EA0; ppc_5g_and_oran.pcap has none."""
+    import findings_report
+    from role_engine import assess_pcap, roles_as_strings
+
+    path = capture_copy(capture)
+    report, warnings = findings_report.build(path, roles_as_strings(assess_pcap(path)))
+    snapshot.assert_match(
+        f"findings__{_stem(capture)}",
+        {"report": report, "warnings": warnings},
+        tools={"tshark": tshark_version()},
+    )
+
+
+@needs_tshark
 def test_applications_report(capture, capture_copy, snapshot):
     """Application identification with the roles of the same capture."""
     import applications_report

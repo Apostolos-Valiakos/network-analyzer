@@ -48,6 +48,11 @@ responses:
           description: >
             Application identification, as in POST /run_pipeline (UE traffic
             only by category).
+        findings:
+          type: object
+          description: >
+            Security findings, as in POST /run_pipeline (one per rule and
+            target, most severe first).
         warnings:
           type: array
           description: Only present when part of the work failed while the rest succeeded.

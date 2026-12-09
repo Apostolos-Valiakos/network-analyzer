@@ -242,6 +242,10 @@
                     "example": "20260101120000_capture.pcap",
                     "type": "string"
                   },
+                  "findings": {
+                    "description": "Security findings from the decoded signalling (omitted, with a warning, when they could not be computed). One finding per rule and target: rule, severity (high / medium / low), title, explanation, target (a UE: ue label, gnb, amf, imsi when known; or an IP pair: src, dst, plus src_role for sbi_from_non_nf), count, first, last, evidence (up to 5 example messages with times; SBI paths templated) and details. Rules: nas_null_integrity, imsi_in_clear, sbi_from_non_nf (loopback callers excluded) [high]; nas_null_ciphering, identity_in_clear, sbi_subscriber_id, sbi_refused, authentication_failures (3 or more per UE), sbi_cleartext [medium]; setup_failure, ngap_error_indications (10 or more per gNB-AMF link) [low]. \"totals\" (findings, by_severity, by_rule) count all findings; \"findings\" lists the 50 most severe; \"truncated\".\n",
+                    "type": "object"
+                  },
                   "json": {
                     "description": "Relative URL to download the classified roles as JSON.",
                     "example": "/save_roles?file=20260101120000_capture&type=json",
@@ -983,6 +987,10 @@
                 "properties": {
                   "applications": {
                     "description": "Application identification (omitted, with a warning, when it could not be computed). \"totals\" (frames, bytes, flows, identified_flows, ue_flows, ipv6_frames, other_frames; IPv4 only); \"categories\" (category, flows, packets, bytes, ue_flows, ue_bytes, ips); \"applications\" (application, category, flows, packets, bytes, ips, first, last, identified_by: protocol / server name / http host / dns / port / none); \"ips\" (per IP its applications, or for a UE only its categories); \"flows\" (protocol, client, server, ports, application, category, bytes, packets, first, duration_s, server_name); \"truncated\". UE traffic (inside GTP-U, or an IP with role UE) keeps only its category: no application, server name or server address. At most 50 IPs and 50 flows (the largest); totals stay exact and a warning says what was cut. Rules: server/app_rules.json, plus APP_RULES_FILE if set.\n",
+                    "type": "object"
+                  },
+                  "findings": {
+                    "description": "Security findings from the decoded signalling (omitted, with a warning, when they could not be computed). One finding per rule and target: rule, severity (high / medium / low), title, explanation, target (a UE: ue label, gnb, amf, imsi when known; or an IP pair: src, dst, plus src_role for sbi_from_non_nf), count, first, last, evidence (up to 5 example messages with times; SBI paths templated) and details. Rules: nas_null_integrity, imsi_in_clear, sbi_from_non_nf (loopback callers excluded) [high]; nas_null_ciphering, identity_in_clear, sbi_subscriber_id, sbi_refused, authentication_failures (3 or more per UE), sbi_cleartext [medium]; setup_failure, ngap_error_indications (10 or more per gNB-AMF link) [low]. \"totals\" (findings, by_severity, by_rule) count all findings; \"findings\" lists the 50 most severe; \"truncated\".\n",
                     "type": "object"
                   },
                   "ip_role_details": {
@@ -1737,6 +1745,10 @@
                     "description": "Application identification, as in POST /run_pipeline (UE traffic only by category).\n",
                     "type": "object"
                   },
+                  "findings": {
+                    "description": "Security findings, as in POST /run_pipeline (one per rule and target, most severe first).\n",
+                    "type": "object"
+                  },
                   "ip_role_details": {
                     "type": "object"
                   },
@@ -1824,6 +1836,10 @@
                 "properties": {
                   "applications": {
                     "description": "Application identification, as in POST /run_pipeline (UE traffic only by category).\n",
+                    "type": "object"
+                  },
+                  "findings": {
+                    "description": "Security findings, as in POST /run_pipeline (one per rule and target, most severe first).\n",
                     "type": "object"
                   },
                   "graph": {

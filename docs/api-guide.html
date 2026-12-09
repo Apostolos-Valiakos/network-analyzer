@@ -79,7 +79,7 @@ flows = requests.get(f"{BASE}/v1/network/statistics", headers=headers, timeout=3
   <tr><td><code>GET /v1/network/roles/latest</code></td><td>The latest live role snapshot: one row per IP with role, confidence and reasoning. The backend analyses the sensor's latest slice every minute by default (<code>source</code> is always <code>pcap</code>)</td><td><code>limit</code>, <code>format</code></td></tr>
   <tr><td><code>GET /v1/network/pcap/latest/full</code></td><td>The sensor's most recent capture file, full payloads (<code>.pcap</code>), up to about an hour of traffic</td><td>—</td></tr>
   <tr><td><code>GET /v1/network/pcap/headers</code></td><td>The traffic in a time window, packet headers only</td><td><code>start_time</code>, <code>end_time</code> (required)</td></tr>
-  <tr><td><code>POST /v1/analyze_live</code></td><td>Role analysis, <code>signalling</code> and <code>applications</code> reports of the latest live snapshot (5 per minute)</td><td>—</td></tr>
+  <tr><td><code>POST /v1/analyze_live</code></td><td>Role analysis, <code>signalling</code>, <code>applications</code> and <code>findings</code> reports of the latest live snapshot (5 per minute)</td><td>—</td></tr>
 </table>
 <p>Captures are only kept for a limited time on the sensor (typically 6–24 hours). Example, the last 10 minutes:</p>
 <pre><code>END=$(date +%s); START=$((END - 600))
@@ -114,9 +114,9 @@ curl -s -H "Authorization: Bearer $TOKEN" -o roles_and_ports.csv "http://&lt;ser
 <h3 id="ep-analysis">Captures and analysis</h3>
 <table>
   <tr><th>Endpoint</th><th>Notes</th></tr>
-  <tr><td><code>POST /automated-analysis</code></td><td>Upload a <code>.pcap</code> (multipart field <code>file</code>): stores it and returns packet count, graph, roles, <code>role_details</code> (confidence, reasoning, pod), a <code>summary</code> (bytes, duration, IP count, top protocols), <code>ue_sessions</code> (subscriber identifiers), privacy records, <code>signalling</code> (the 5G signalling report) and <code>applications</code> (application identification), both described below. 5 per minute</td></tr>
+  <tr><td><code>POST /automated-analysis</code></td><td>Upload a <code>.pcap</code> (multipart field <code>file</code>): stores it and returns packet count, graph, roles, <code>role_details</code> (confidence, reasoning, pod), a <code>summary</code> (bytes, duration, IP count, top protocols), <code>ue_sessions</code> (subscriber identifiers), privacy records, <code>signalling</code> (the 5G signalling report), <code>applications</code> (application identification) and <code>findings</code> (security findings), all described below. 5 per minute</td></tr>
   <tr><td><code>GET /analyze-saved-pcap/{filename}</code></td><td>Packet count, conversation graph and per-IP protocol stacks (e.g. <code>sctp:ngap:nas-5gs</code>) of a stored capture</td></tr>
-  <tr><td><code>POST /run_pipeline</code></td><td>Role assessment of a stored capture, with confidence and reasoning, and its <code>signalling</code> and <code>applications</code> reports; optional <code>selected_ips</code> (narrows the roles, not the report). 10 per minute</td></tr>
+  <tr><td><code>POST /run_pipeline</code></td><td>Role assessment of a stored capture, with confidence and reasoning, and its <code>signalling</code>, <code>applications</code> and <code>findings</code> reports; optional <code>selected_ips</code> (narrows the roles, not the report). 10 per minute</td></tr>
   <tr><td><code>GET /save_roles?file=&amp;type=json|csv</code></td><td>Role summary download</td></tr>
   <tr><td><code>GET /suggested_clusters?file=</code>, <code>POST /clustering</code></td><td>Suggested cluster count; agglomerative clustering with anomaly flags (10 per minute)</td></tr>
   <tr><td><code>POST /save-results</code>, <code>GET /clustering-output/{filename}</code></td><td>Save and download clustering results</td></tr>
@@ -148,12 +148,33 @@ curl -s -H "Authorization: Bearer $TOKEN" -o roles_and_ports.csv "http://&lt;ser
   <tr><td><code>truncated</code></td><td><code>ips</code>, <code>flows</code>; a warning says so too</td></tr>
 </table>
 <p>UE traffic (flows inside GTP-U tunnels, and flows of an IP whose role is UE) keeps only its category: no application name, server name or server address, in any list. The GTP-U tunnel itself is the application <code>5G user plane (GTP-U)</code>, so tunnelled bytes count in the tunnel and in the UE flow inside it.</p>
+<p id="findings">The <code>findings</code> report (object, omitted with a warning when it could not be computed): security findings from the decoded signalling, one per rule and target.</p>
+<table>
+  <tr><th>Key</th><th>Content</th></tr>
+  <tr><td><code>totals</code></td><td><code>findings</code>, <code>by_severity</code> (<code>high</code>, <code>medium</code>, <code>low</code>), <code>by_rule</code> (exact, also when the list is cut)</td></tr>
+  <tr><td><code>findings</code></td><td>The 50 most severe: <code>rule</code>, <code>severity</code>, <code>title</code>, <code>explanation</code>, <code>target</code> (a UE: <code>ue</code>, <code>gnb</code>, <code>amf</code>, <code>imsi</code> when known, a subscriber identifier; or an IP pair: <code>src</code>, <code>dst</code>, plus <code>src_role</code> for <code>sbi_from_non_nf</code>), <code>count</code>, <code>first</code>, <code>last</code>, <code>evidence</code> (up to 5 messages with times; SBI paths templated), <code>details</code></td></tr>
+  <tr><td><code>truncated</code></td><td>Whether the list was cut; a warning says so too</td></tr>
+</table>
+<table>
+  <tr><th>Rule</th><th>Severity</th><th>When</th></tr>
+  <tr><td><code>nas_null_integrity</code></td><td>high</td><td>A Security Mode Command selects 5G-IA0</td></tr>
+  <tr><td><code>imsi_in_clear</code></td><td>high</td><td>A UE identifies itself with a null-scheme SUCI</td></tr>
+  <tr><td><code>sbi_from_non_nf</code></td><td>high</td><td>An SBI request from an IP whose role is not a core network function (loopback callers excluded)</td></tr>
+  <tr><td><code>nas_null_ciphering</code></td><td>medium</td><td>A Security Mode Command selects 5G-EA0</td></tr>
+  <tr><td><code>identity_in_clear</code></td><td>medium</td><td>An Identity Response reveals the IMSI (null-scheme SUCI), IMEI or IMEISV</td></tr>
+  <tr><td><code>sbi_subscriber_id</code></td><td>medium</td><td>SUPIs (<code>imsi-…</code>, <code>nai-…</code>) in clear SBI request paths; only the number of distinct identifiers is kept</td></tr>
+  <tr><td><code>sbi_refused</code></td><td>medium</td><td>SBI requests answered 401 or 403</td></tr>
+  <tr><td><code>authentication_failures</code></td><td>medium</td><td>3 or more Authentication Reject / Failure messages for one UE</td></tr>
+  <tr><td><code>sbi_cleartext</code></td><td>medium</td><td>SBI readable on the wire (no TLS), per client and server</td></tr>
+  <tr><td><code>setup_failure</code></td><td>low</td><td>An NG Setup or E2 Setup failure</td></tr>
+  <tr><td><code>ngap_error_indications</code></td><td>low</td><td>10 or more NGAP Error Indications on one gNB-AMF link</td></tr>
+</table>
 
 <h3 id="ep-other">History, users, internal</h3>
 <table>
   <tr><td><code>GET /v1/history/pcaps</code>, <code>/generated</code>, <code>/clusters</code></td><td>Your uploads, generated captures, clustering results</td></tr>
   <tr><td><code>GET /v1/history/pcap/{id}/result</code>, <code>/cluster/{id}/result</code></td><td>Stored result</td></tr>
-  <tr><td><code>POST /v1/history/pcap/{id}/reanalyze</code>, <code>DELETE /v1/history/pcap/{id}</code>, <code>DELETE /v1/history/cluster/{id}</code></td><td>Re-run (5 per minute; the stored result then also has <code>signalling</code> and <code>applications</code>) and delete</td></tr>
+  <tr><td><code>POST /v1/history/pcap/{id}/reanalyze</code>, <code>DELETE /v1/history/pcap/{id}</code>, <code>DELETE /v1/history/cluster/{id}</code></td><td>Re-run (5 per minute; the stored result then also has <code>signalling</code>, <code>applications</code> and <code>findings</code>) and delete</td></tr>
   <tr><td><code>GET /auth/users</code>, <code>POST /auth/register</code>, <code>DELETE /auth/users/{id}</code></td><td>Admins only</td></tr>
   <tr><td><code>POST /v1/ingest/zeek</code></td><td>Internal: the sensor posts flows with the <code>X-Internal-Token</code> header, not a login token</td></tr>
   <tr><td><code>POST /v1/ingest/hubble</code></td><td>Internal: the sensor's Hubble agent (or, without Hubble, its Kubernetes API agent with <code>"source": "k8s-api"</code>) posts which pod or Service owned which IP, and flows per minute, with the same header</td></tr>

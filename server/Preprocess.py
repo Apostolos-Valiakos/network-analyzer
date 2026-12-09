@@ -16,6 +16,7 @@ import numpy as np
 import packet_table
 import settings
 import applications_report
+import findings_report
 import signalling_report
 from db_setup import database_only_app
 from role_engine import get_or_compute_roles, roles_as_strings
@@ -55,13 +56,25 @@ def _pipeline_worker(pcap_file_path, model_name, result_queue, selected_ips=None
 
             # 3. The 5G signalling report (messages, procedures, failures, UE
             # timelines). A failure here leaves the roles intact.
-            signalling = None
+            signalling = findings = None
+            signalling_state = None
             try:
-                signalling, signalling_warnings = signalling_report.build(pcap_file_path)
+                signalling_state, signalling, signalling_warnings = signalling_report.analyse(pcap_file_path)
                 warnings.extend(signalling_warnings)
             except Exception:
                 logger.exception("Signalling report failed for %s", pcap_file_path)
                 warnings.append("The 5G signalling report could not be computed.")
+
+            # Security findings from the same pass's evidence; all roles decide
+            # which SBI callers are core network functions.
+            if signalling_state is not None:
+                try:
+                    findings, findings_warnings = findings_report.from_signalling(
+                        signalling_state, roles_as_strings(assessments))
+                    warnings.extend(findings_warnings)
+                except Exception:
+                    logger.exception("Security findings failed for %s", pcap_file_path)
+                    warnings.append("The security findings could not be computed.")
 
             # Applications per flow, per IP and per category; UE addresses
             # (role UE) keep only categories. All roles, before any IP filter.
@@ -126,6 +139,8 @@ def _pipeline_worker(pcap_file_path, model_name, result_queue, selected_ips=None
                 report["signalling"] = signalling
             if applications is not None:
                 report["applications"] = applications
+            if findings is not None:
+                report["findings"] = findings
             # Only present when something went wrong, so normal reports keep
             # their exact shape.
             if warnings:

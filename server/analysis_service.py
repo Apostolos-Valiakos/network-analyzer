@@ -58,7 +58,7 @@ def run_core_analysis(pcap_path: str, model_name: str, pipeline_label: str) -> d
         # Confidence and reasoning per IP, for the Analyze page and History.
         "role_details": report.get("ip_role_details", {}),
     }
-    for key in ("signalling", "applications"):
+    for key in ("signalling", "applications", "findings"):
         if key in report:
             result[key] = report[key]
     if report.get("warnings"):

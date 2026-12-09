@@ -523,6 +523,20 @@
     },
     "csv": "/save_roles?file=<timestamp>_ppc_5g_and_oran&type=csv",
     "filename": "<timestamp>_ppc_5g_and_oran.pcap",
+    "findings": {
+      "findings": [],
+      "totals": {
+        "by_rule": {},
+        "by_severity": {
+          "high": 0,
+          "low": 0,
+          "medium": 0
+        },
+        "findings": 0
+      },
+      "truncated": false,
+      "version": 1
+    },
     "json": "/save_roles?file=<timestamp>_ppc_5g_and_oran&type=json",
     "privacy_records": [
       {

@@ -1,0 +1,73 @@
+{
+  "data": {
+    "report": {
+      "findings": [
+        {
+          "count": 1,
+          "evidence": [
+            {
+              "message": "Registration request (null-scheme SUCI)",
+              "time": 1780060557.693884
+            }
+          ],
+          "explanation": "The UE identified itself with a SUCI using the null protection scheme, so its IMSI travels unconcealed and can be read by anyone on the path.",
+          "first": 1780060557.693884,
+          "last": 1780060557.693884,
+          "rule": "imsi_in_clear",
+          "severity": "high",
+          "target": {
+            "amf": "192.168.100.21",
+            "gnb": "192.168.100.5",
+            "imsi": "999700000000001",
+            "ue": "UE #1"
+          },
+          "title": "IMSI sent in clear (null-scheme SUCI)"
+        },
+        {
+          "count": 1,
+          "evidence": [
+            {
+              "message": "Security mode command (5G-EA0, 5G-IA2)",
+              "time": 1780060557.693893
+            }
+          ],
+          "explanation": "The Security Mode Command selected 5G-EA0 (null ciphering), so this UE's NAS messages are readable on the wire.",
+          "first": 1780060557.693893,
+          "last": 1780060557.693893,
+          "rule": "nas_null_ciphering",
+          "severity": "medium",
+          "target": {
+            "amf": "192.168.100.21",
+            "gnb": "192.168.100.5",
+            "imsi": "999700000000001",
+            "ue": "UE #1"
+          },
+          "title": "NAS ciphering switched off"
+        }
+      ],
+      "totals": {
+        "by_rule": {
+          "imsi_in_clear": 1,
+          "nas_null_ciphering": 1
+        },
+        "by_severity": {
+          "high": 1,
+          "low": 0,
+          "medium": 1
+        },
+        "findings": 2
+      },
+      "truncated": false,
+      "version": 1
+    },
+    "warnings": []
+  },
+  "recorded_with": {
+    "tshark": "5.0"
+  },
+  "same_output_with": [
+    {
+      "tshark": "4.4"
+    }
+  ]
+}

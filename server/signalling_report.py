@@ -66,6 +66,11 @@ FIELDS = [
     "nas-5gs.mm.suci.supi_fmt",
     "nas-5gs.mm.suci.scheme_id",
     "nas-5gs.mm.suci.msin",
+    "nas-5gs.mm.nas_sec_algo_enc",
+    "nas-5gs.mm.nas_sec_algo_ip",
+    "nas-5gs.mm.type_id",
+    "nas-5gs.mm.imei",
+    "nas-5gs.mm.imeisv",
     "e2ap.procedureCode",
     "e2ap.E2AP_PDU",
     "pfcp.msg_type",
@@ -102,7 +107,11 @@ _NAS_CARRIERS = {
 _NGAP_ERROR_INDICATION = "ErrorIndication"
 
 _UL_NAS_TRANSPORT, _DL_NAS_TRANSPORT = 103, 104
-_AUTHENTICATION_FAILURE = 89
+_AUTHENTICATION_REJECT, _AUTHENTICATION_FAILURE = 88, 89
+_IDENTITY_RESPONSE, _SECURITY_MODE_COMMAND = 92, 93
+# 5GS mobile identity types (TS 24.501 9.11.3.4) that name the subscriber or device.
+_IDENTITY_TYPES = {"1": "IMSI (null-scheme SUCI)", "3": "IMEI", "5": "IMEISV"}
+_NULL_ALGORITHM = "0"
 _CIPHERED = "NAS (ciphered)"
 
 # NAS procedures: (name, layer, start, success, reject, failure). Message types
@@ -133,6 +142,11 @@ _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 _VERSION = re.compile(r"^v\d+$")
 _DIGIT_RUN = re.compile(r"\d{4}")
 _HEX_ID = re.compile(r"^[0-9a-f]{16,}$", re.I)
+# A SUPI in clear in a path segment: imsi-<digits> or nai-<user@realm>.
+_SUPI_IN_PATH = re.compile(r"^(imsi-\d{5,}|nai-.+)$", re.I)
+
+# How many example messages each observation keeps for its finding.
+MAX_EVIDENCE = 5
 
 
 def sbi_template(path: str) -> str:
@@ -269,6 +283,23 @@ class _Report:
         self.open_pfcp: Dict[Tuple, Dict[str, Any]] = {}
         self.contexts: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
         self.amf_ids: Dict[Tuple[str, str, str], Tuple[str, str, str]] = {}
+        # Evidence for the security findings (findings_report), grouped by
+        # (kind, target); a target is ("ue", context key) or ("pair", src, dst).
+        self.observations: Dict[Tuple, Dict[str, Any]] = {}
+
+    def observe(self, kind: str, target: Tuple, t: float, message: str,
+                detail: Optional[str] = None) -> Dict[str, Any]:
+        entry = self.observations.get((kind, target))
+        if entry is None:
+            entry = self.observations[(kind, target)] = {
+                "count": 0, "first": t, "last": t, "evidence": [], "details": Counter()}
+        entry["count"] += 1
+        entry["last"] = t
+        if detail:
+            entry["details"][detail] += 1
+        if len(entry["evidence"]) < MAX_EVIDENCE:
+            entry["evidence"].append({"time": round(t, 6), "message": message})
+        return entry
 
     # ---- counting -------------------------------------------------------
     def count(self, t: float, protocol: str, message: str, src: str, dst: str,
@@ -367,6 +398,9 @@ class _Report:
                 self.amf_ids[(gnb, amf, amf_id)] = (gnb, amf, ctx["ran_ue_ngap_id"])
             if failed:
                 self.fail(t, "NGAP", message, src, dst, ue=ctx)
+            if procedure == _NGAP_ERROR_INDICATION:
+                self.observe("ngap_error_indication", ("pair", gnb, amf), t,
+                             f"{message} from {src}")
 
             self.setup("NGAP", procedure, kind, t, gnb, amf)
 
@@ -377,12 +411,53 @@ class _Report:
                 if _nas_failed(entry):
                     self.fail(t, "NAS-5GS", " / ".join(entry["names"]), src, dst,
                               entry.get("cause"), ctx)
+            self.nas_security(row, entries, ctx, t, src, dst)
             if ctx is None:
                 continue
             if imsi and not ctx["imsi"]:
                 ctx["imsi"] = imsi
             ctx["addresses"].update(addresses)
             self.ue_message(ctx, t, direction, message, entries, failed, src, dst)
+
+    def nas_security(self, row: Dict[str, str], entries: List[Dict[str, Any]],
+                     ctx: Optional[Dict[str, Any]], t: float, src: str, dst: str) -> None:
+        """Evidence for the NAS privacy findings: null algorithms chosen by a
+        Security Mode Command, identities readable on the wire, repeated
+        authentication failures. Values are read from the frame; a frame
+        rarely holds more than one NAS message."""
+        codes = {entry.get("mm") for entry in entries if not entry["ciphered"]}
+        if not codes:
+            return
+        target = ("ue", (ctx["gnb"], ctx["amf"], ctx["ran_ue_ngap_id"])) if ctx else ("pair", src, dst)
+        if _SECURITY_MODE_COMMAND in codes:
+            enc = packet_table.first(row["nas-5gs.mm.nas_sec_algo_enc"])
+            ip = packet_table.first(row["nas-5gs.mm.nas_sec_algo_ip"])
+            chosen = f"Security mode command (5G-EA{enc or '?'}, 5G-IA{ip or '?'})"
+            if ip == _NULL_ALGORITHM:
+                self.observe("nas_null_integrity", target, t, chosen)
+            if enc == _NULL_ALGORITHM:
+                self.observe("nas_null_ciphering", target, t, chosen)
+        suci_row = {name: packet_table.first(row[name]) for name in (
+            "nas-5gs.mm.suci.supi_fmt", "nas-5gs.mm.suci.scheme_id", "nas-5gs.mm.suci.msin",
+            "e212.mcc", "e212.mnc", "e212.imsi")}
+        null_suci = ueAnalysis._imsi_from_null_scheme_suci(suci_row) is not None
+        if _IDENTITY_RESPONSE in codes:
+            revealed = [_IDENTITY_TYPES[value] for value in tokens(row["nas-5gs.mm.type_id"])
+                        if value in _IDENTITY_TYPES]
+            if row["nas-5gs.mm.imei"] and "IMEI" not in revealed:
+                revealed.append("IMEI")
+            if row["nas-5gs.mm.imeisv"] and "IMEISV" not in revealed:
+                revealed.append("IMEISV")
+            if "IMSI (null-scheme SUCI)" in revealed and not null_suci:
+                revealed.remove("IMSI (null-scheme SUCI)")  # a concealed SUCI reveals nothing
+            for identity in revealed:
+                self.observe("identity_in_clear", target, t, f"Identity response ({identity})", identity)
+        elif null_suci:
+            name = next((names.NAS_MM_MESSAGES.get(code, f"5GMM message {code}")
+                         for code in codes if code is not None), "NAS message")
+            self.observe("imsi_in_clear", target, t, f"{name} (null-scheme SUCI)")
+        for code in codes & {_AUTHENTICATION_REJECT, _AUTHENTICATION_FAILURE}:
+            self.observe("authentication_failures", target, t, names.NAS_MM_MESSAGES.get(code, str(code)))
 
     def ue_message(self, ctx: Dict[str, Any], t: float, direction: str, message: str,
                    entries: List[Dict[str, Any]], failed: bool, src: str, dst: str) -> None:
@@ -436,6 +511,8 @@ class _Report:
             self.open_setups[key] = {"procedure": name, "start": t, "src": node, "dst": peer}
         elif key in self.open_setups:
             self.finish(self.open_setups.pop(key), "success" if kind == _SUCCESSFUL else "failure", t)
+        if kind == _UNSUCCESSFUL:
+            self.observe("setup_failure", ("pair", node, peer), t, f"{name} failure", name)
 
     def e2ap(self, row: Dict[str, str], t: float, src: str, dst: str) -> None:
         codes = tokens(row["e2ap.procedureCode"])
@@ -499,6 +576,13 @@ class _Report:
             for sid, method, path in zip(headers, methods, paths):
                 template = sbi_template(path)
                 self.sbi_pending[(connection, sid)] = {"method": method, "path": template}
+                self.observe("sbi_request", ("pair", src, dst), t, f"{method} {template}", template)
+                supis = {segment for segment in path.split("?", 1)[0].split("/")
+                         if _SUPI_IN_PATH.match(segment)}
+                if supis:
+                    entry = self.observe("sbi_subscriber_id", ("pair", src, dst), t,
+                                         f"{method} {template}")
+                    entry.setdefault("identifiers", set()).update(supis)
                 entry = self.sbi_entry(method, template)
                 entry["count"] += 1
                 self.count(t, "SBI", f"{method} {template}", src, dst)
@@ -515,6 +599,10 @@ class _Report:
                 failed = status.isdigit() and int(status) >= 400
                 if request is None:
                     entry["count"] += 1
+                if status in ("401", "403"):
+                    what = f"{request['method']} {request['path']}" if request else "(request not captured)"
+                    # The response goes server -> client; the target is client -> server.
+                    self.observe("sbi_refused", ("pair", dst, src), t, f"HTTP {status} to {what}", status)
                 if failed:
                     entry["failures"] += 1
                     what = f"{request['method']} {request['path']}" if request else "(request not captured)"
@@ -625,6 +713,13 @@ class _Report:
 def build(pcap: str) -> Tuple[Dict[str, Any], List[str]]:
     """(report, warnings) for a capture. Warnings say what was cut to the limits.
     Errors reading the capture propagate."""
+    _, report, warnings = analyse(pcap)
+    return report, warnings
+
+
+def analyse(pcap: str) -> Tuple["_Report", Dict[str, Any], List[str]]:
+    """As build(), plus the pass's state: its `observations` and UE contexts
+    feed findings_report, so the findings name UEs as the report does."""
     report = _Report()
     for row in packet_table.row_dicts(pcap, FIELDS):
         protocols = set(row["frame.protocols"].split(":"))
@@ -647,4 +742,5 @@ def build(pcap: str) -> Tuple[Dict[str, Any], List[str]]:
 
     addresses = ueAnalysis.ue_addresses(packet_table.row_dicts(pcap, ueAnalysis._ADDRESS_FIELDS))
     address_imsi = {found["ipv4"]: imsi for imsi, found in addresses.items()}
-    return report.result(address_imsi)
+    result, warnings = report.result(address_imsi)
+    return report, result, warnings

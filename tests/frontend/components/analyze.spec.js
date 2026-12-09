@@ -9,6 +9,7 @@ import ProfileScanDialog from '~/components/analyze/ProfileScanDialog.vue'
 import UeSessionsTable from '~/components/analyze/UeSessionsTable.vue'
 import SignallingSection from '~/components/analyze/SignallingSection.vue'
 import ApplicationsSection from '~/components/analyze/ApplicationsSection.vue'
+import FindingsSection from '~/components/analyze/FindingsSection.vue'
 import ClusteringSection from '~/components/analyze/ClusteringSection.vue'
 import RoleDetailsTable from '~/components/RoleDetailsTable.vue'
 import { formatDuration, groupUeSessions, maskIdentifier, scanByIp } from '~/utils/analysis'
@@ -168,6 +169,38 @@ describe('ApplicationsSection', () => {
   })
 })
 
+const FINDINGS = {
+  version: 1,
+  totals: { findings: 2, by_severity: { high: 1, medium: 1, low: 0 }, by_rule: { imsi_in_clear: 1, sbi_cleartext: 1 } },
+  findings: [
+    { rule: 'imsi_in_clear', severity: 'high', title: 'IMSI sent in clear (null-scheme SUCI)', explanation: 'x',
+      target: { ue: 'UE #1', gnb: '10.0.0.2', amf: '10.0.0.1', imsi: '999700000000001' }, count: 1, first: 1, last: 1,
+      evidence: [{ time: 1, message: 'Registration request (null-scheme SUCI)' }] },
+    { rule: 'sbi_cleartext', severity: 'medium', title: 'SBI without TLS', explanation: 'y',
+      target: { src: '10.0.0.1', dst: '10.0.1.1' }, count: 4, first: 1, last: 2,
+      evidence: [{ time: 1, message: 'GET /nudm-sdm/v2/{supi}/am-data' }], details: { '/nudm-sdm/v2/{supi}/am-data': 4 } },
+  ],
+  truncated: false,
+}
+
+describe('FindingsSection', () => {
+  test('without a report or without findings it says so', () => {
+    expect(shallowMount(FindingsSection).text()).toContain('No security findings for this result')
+    const none = { ...FINDINGS, totals: { findings: 0, by_severity: { high: 0, medium: 0, low: 0 }, by_rule: {} }, findings: [] }
+    expect(shallowMount(FindingsSection, { propsData: { report: none } }).text()).toContain('none of the rules matched')
+  })
+
+  test('names the target and masks the IMSI until revealed', async () => {
+    const wrapper = shallowMount(FindingsSection, { propsData: { report: FINDINGS } })
+    expect(wrapper.vm.hasIdentifiers).toBe(true)
+    const [ue, pair] = FINDINGS.findings
+    expect(wrapper.vm.target(ue.target)).toBe('UE #1 (99970••••••0001), gNB 10.0.0.2 → AMF 10.0.0.1')
+    expect(wrapper.vm.target(pair.target)).toBe('10.0.0.1 → 10.0.1.1')
+    await wrapper.setData({ revealed: true })
+    expect(wrapper.vm.target(ue.target)).toContain('(999700000000001)')
+  })
+})
+
 describe('RoleDetailsTable with scan results and protocols', () => {
   test('adds port and CVE columns, protocol stacks, and a role filter', async () => {
     const wrapper = shallowMount(RoleDetailsTable, {
@@ -311,7 +344,7 @@ describe('Analyze page', () => {
 
   test('the signalling report comes from the upload response', async () => {
     const json = jest.fn((path) => {
-      if (path === '/automated-analysis') return Promise.resolve({ ...UPLOAD, signalling: SIGNALLING, applications: APPLICATIONS })
+      if (path === '/automated-analysis') return Promise.resolve({ ...UPLOAD, signalling: SIGNALLING, applications: APPLICATIONS, findings: FINDINGS })
       return Promise.reject(new Error('not needed'))
     })
     const wrapper = mountPage(json)
@@ -321,6 +354,7 @@ describe('Analyze page', () => {
     expect(wrapper.vm.signalling).toBe(SIGNALLING)
     expect(wrapper.findComponent(SignallingSection).props('report')).toBe(SIGNALLING)
     expect(wrapper.findComponent(ApplicationsSection).props('report')).toBe(APPLICATIONS)
+    expect(wrapper.findComponent(FindingsSection).props('report')).toBe(FINDINGS)
   })
 
   test('a failing background section does not hide the rest', async () => {
