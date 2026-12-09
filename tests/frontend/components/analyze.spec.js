@@ -7,6 +7,7 @@ import { shallowMount } from '@vue/test-utils'
 import AnalyzePage from '~/pages/analyze.vue'
 import ProfileScanDialog from '~/components/analyze/ProfileScanDialog.vue'
 import UeSessionsTable from '~/components/analyze/UeSessionsTable.vue'
+import SignallingSection from '~/components/analyze/SignallingSection.vue'
 import ClusteringSection from '~/components/analyze/ClusteringSection.vue'
 import RoleDetailsTable from '~/components/RoleDetailsTable.vue'
 import { formatDuration, groupUeSessions, maskIdentifier, scanByIp } from '~/utils/analysis'
@@ -67,6 +68,58 @@ describe('UeSessionsTable', () => {
     const wrapper = shallowMount(UeSessionsTable, {
       propsData: { records: [{ imsi: '999700000000001', frame_number: '1' }] },
     })
+    expect(wrapper.vm.show('999700000000001')).toBe('99970••••••0001')
+    await wrapper.setData({ revealed: true })
+    expect(wrapper.vm.show('999700000000001')).toBe('999700000000001')
+  })
+})
+
+const SIGNALLING = {
+  version: 1,
+  totals: { messages: 5, failures: 1, procedures: 2, ues: 1, sbi_requests: 1 },
+  messages: [
+    { protocol: 'NGAP', message: 'InitialUEMessage', count: 1, failures: 0, first: 10, last: 10 },
+    { protocol: 'NAS-5GS', message: 'Registration reject', count: 1, failures: 1, first: 10.5, last: 10.5 },
+  ],
+  pairs: [{ src: '10.0.0.2', dst: '10.0.0.1', protocol: 'NGAP', count: 2, failures: 0, first: 10, last: 10.5,
+            messages: { InitialUEMessage: 1, DownlinkNASTransport: 1 } }],
+  sbi: [{ service: 'nudm-sdm', method: 'GET', path: '/nudm-sdm/v2/{supi}/am-data', count: 1, failures: 0,
+          statuses: { 200: 1 } }],
+  procedure_summary: [{ procedure: 'UE Registration', success: 0, reject: 1, failure: 0, incomplete: 0, unknown: 0 }],
+  procedures: [{ procedure: 'UE Registration', start: 10, src: '10.0.0.2', dst: '10.0.0.1', ue: 'UE #1',
+                 result: 'reject', duration_ms: 500, cause: 'Illegal UE' }],
+  failures: [{ time: 10.5, protocol: 'NAS-5GS', message: 'Registration reject', src: '10.0.0.1', dst: '10.0.0.2',
+               cause: 'Illegal UE', ue: 'UE #1' }],
+  ues: [{ label: 'UE #1', gnb: '10.0.0.2', amf: '10.0.0.1', ran_ue_ngap_id: '7', imsi: '999700000000001',
+          first: 10, last: 10.5, message_count: 2, ciphered_count: 0,
+          timeline: [{ time: 10, direction: 'UL', ngap: 'InitialUEMessage', nas: 'Registration request' },
+                     { time: 10.5, direction: 'DL', ngap: 'DownlinkNASTransport', nas: 'Registration reject',
+                       failure: true }] }],
+  truncated: { ues: false, ue_messages: false, failures: false, procedures: false },
+}
+
+describe('SignallingSection', () => {
+  test('without a report or without signalling it says so', () => {
+    expect(shallowMount(SignallingSection).text()).toContain('No signalling report')
+    const empty = { ...SIGNALLING, totals: { ...SIGNALLING.totals, messages: 0 } }
+    expect(shallowMount(SignallingSection, { propsData: { report: empty } }).text())
+      .toContain('No 5G signalling in this capture')
+  })
+
+  test('turns the report into table rows', () => {
+    const wrapper = shallowMount(SignallingSection, { propsData: { report: SIGNALLING } })
+    expect(wrapper.vm.totals.map((t) => t.value)).toEqual([5, 2, 1, 1, 1])
+    expect(wrapper.vm.sbiRows[0].statusText).toBe('200 × 1')
+    expect(wrapper.vm.pairRows[0].messageList).toEqual([
+      { name: 'InitialUEMessage', count: 1 }, { name: 'DownlinkNASTransport', count: 1 },
+    ])
+    expect(wrapper.vm.resultColor('reject')).toBe('error')
+    expect(wrapper.vm.resultColor('unknown')).toBe('warning')
+    expect(wrapper.vm.offsetMs(SIGNALLING.ues[0], SIGNALLING.ues[0].timeline[1])).toBe(500)
+  })
+
+  test('masks the IMSI until revealed', async () => {
+    const wrapper = shallowMount(SignallingSection, { propsData: { report: SIGNALLING } })
     expect(wrapper.vm.show('999700000000001')).toBe('99970••••••0001')
     await wrapper.setData({ revealed: true })
     expect(wrapper.vm.show('999700000000001')).toBe('999700000000001')
@@ -212,6 +265,19 @@ describe('Analyze page', () => {
     const metrics = Object.fromEntries(wrapper.vm.summaryMetrics.map((m) => [m.label, m.value]))
     expect(metrics).toMatchObject({ Packets: 27479, 'IP addresses': 96, 'With a role': '3 / 4', Subscribers: 1 })
     expect(JSON.parse(localStorage.getItem('analyze:latest')).clusters).toHaveLength(1)
+  })
+
+  test('the signalling report comes from the upload response', async () => {
+    const json = jest.fn((path) => {
+      if (path === '/automated-analysis') return Promise.resolve({ ...UPLOAD, signalling: SIGNALLING })
+      return Promise.reject(new Error('not needed'))
+    })
+    const wrapper = mountPage(json)
+    expect(wrapper.vm.signalling).toBeNull()
+    await wrapper.setData({ file: new File(['x'], 'latest_full.pcap') })
+    await wrapper.vm.runFullAnalysis()
+    expect(wrapper.vm.signalling).toBe(SIGNALLING)
+    expect(wrapper.findComponent(SignallingSection).props('report')).toBe(SIGNALLING)
   })
 
   test('a failing background section does not hide the rest', async () => {

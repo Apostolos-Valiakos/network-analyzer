@@ -15,6 +15,7 @@ import numpy as np
 
 import packet_table
 import settings
+import signalling_report
 from db_setup import database_only_app
 from role_engine import get_or_compute_roles, roles_as_strings
 
@@ -51,7 +52,17 @@ def _pipeline_worker(pcap_file_path, model_name, result_queue, selected_ips=None
             if selected_ips:
                 ip_roles = {k: v for k, v in ip_roles.items() if k in selected_ips}
 
-            # 3. Generate Summary Report
+            # 3. The 5G signalling report (messages, procedures, failures, UE
+            # timelines). A failure here leaves the roles intact.
+            signalling = None
+            try:
+                signalling, signalling_warnings = signalling_report.build(pcap_file_path)
+                warnings.extend(signalling_warnings)
+            except Exception:
+                logger.exception("Signalling report failed for %s", pcap_file_path)
+                warnings.append("The 5G signalling report could not be computed.")
+
+            # 4. Generate Summary Report
             summary = []
             u_roles, counts = np.unique(list(ip_roles.values()), return_counts=True)
             for r, c in zip(u_roles, counts):
@@ -99,6 +110,8 @@ def _pipeline_worker(pcap_file_path, model_name, result_queue, selected_ips=None
                     if ip in ip_roles
                 },
             }
+            if signalling is not None:
+                report["signalling"] = signalling
             # Only present when something went wrong, so normal reports keep
             # their exact shape.
             if warnings:

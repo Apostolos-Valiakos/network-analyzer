@@ -269,6 +269,10 @@
                     },
                     "type": "object"
                   },
+                  "signalling": {
+                    "description": "The 5G signalling report (omitted, with a warning, when it could not be computed). \"totals\" (messages, failures, procedures, ues, sbi_requests); \"messages\" (protocol NGAP / NAS-5GS / E2AP / PFCP / GTPv2 / SBI, message, count, failures, first, last); \"pairs\" (the same per src -> dst and protocol, with a count per message); \"sbi\" (service, method, templated path without identifiers, count, failures, statuses); \"procedure_summary\" and \"procedures\" (UE Registration, Authentication, Security Mode, PDU Session Establishment, NG Setup, E2 Setup, PFCP Association Setup and Session Establishment / Modification / Deletion; result success, reject, failure, incomplete or unknown when the answer was ciphered; start, duration_ms, cause); \"failures\" (NAS rejects, NGAP/E2AP unsuccessful outcomes, NGAP Error Indication, PFCP cause not accepted, SBI 4xx/5xx); \"ues\" (one timeline per NGAP UE context: label, gnb, amf, ran_ue_ngap_id, amf_ue_ngap_id, imsi when known, messages with direction UL/DL, NGAP and NAS names); \"truncated\". Lists are capped (50 UEs x 200 messages, 50 failures, 50 procedures); totals stay exact and a warning says what was cut. Times are Unix epoch seconds. Holds subscriber identifiers (imsi).\n",
+                    "type": "object"
+                  },
                   "summary": {
                     "description": "Omitted when it could not be computed (a warning says so).",
                     "properties": {
@@ -1045,6 +1049,10 @@
                     },
                     "type": "array"
                   },
+                  "signalling": {
+                    "description": "The 5G signalling report (omitted, with a warning, when it could not be computed). \"totals\" (messages, failures, procedures, ues, sbi_requests); \"messages\" (protocol NGAP / NAS-5GS / E2AP / PFCP / GTPv2 / SBI, message, count, failures, first, last); \"pairs\" (the same per src -> dst and protocol, with a count per message); \"sbi\" (service, method, templated path without identifiers, count, failures, statuses); \"procedure_summary\" and \"procedures\" (UE Registration, Authentication, Security Mode, PDU Session Establishment, NG Setup, E2 Setup, PFCP Association Setup and Session Establishment / Modification / Deletion; result success, reject, failure, incomplete or unknown when the answer was ciphered; start, duration_ms, cause); \"failures\" (NAS rejects, NGAP/E2AP unsuccessful outcomes, NGAP Error Indication, PFCP cause not accepted, SBI 4xx/5xx); \"ues\" (one timeline per NGAP UE context: label, gnb, amf, ran_ue_ngap_id, amf_ue_ngap_id, imsi when known, messages with direction UL/DL, NGAP and NAS names); \"truncated\". Lists are capped (50 UEs x 200 messages, 50 failures, 50 procedures); totals stay exact and a warning says what was cut. Times are Unix epoch seconds. Holds subscriber identifiers (imsi).\n",
+                    "type": "object"
+                  },
                   "status": {
                     "example": "success",
                     "type": "string"
@@ -1703,6 +1711,198 @@
           "summary": "Get Suggested Clustering Parameters",
           "tags": [
             "Clustering"
+          ]
+        }
+      },
+      "/v1/analyze_live": {
+        "post": {
+          "description": "Runs the role pipeline on the newest live snapshot (results/latest_snapshot.pcap, refreshed by the snapshot scheduler every SNAPSHOT_INTERVAL_SECONDS) and returns the same report as POST /run_pipeline, including the 5G signalling report. Roles gain a \"k8s\" object when pods are known for the snapshot's time. Unidentified IPs are sent to R13 as WP5 notices.\nRate limit: 5 requests per minute per authenticated user.\n",
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "200": {
+              "description": "The pipeline report: status, total_classified, most_frequent_class, processing_time, rule_based_classification_summary, ip_roles, ip_role_details, signalling (as in POST /run_pipeline) and warnings when part of the work failed.\n",
+              "schema": {
+                "properties": {
+                  "ip_role_details": {
+                    "type": "object"
+                  },
+                  "ip_roles": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "signalling": {
+                    "description": "The 5G signalling report, as in POST /run_pipeline. Holds subscriber identifiers (imsi).\n",
+                    "type": "object"
+                  },
+                  "status": {
+                    "example": "success",
+                    "type": "string"
+                  },
+                  "warnings": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "404": {
+              "description": "No live snapshot yet (the sensor is unreachable, or SNAPSHOT_ENABLED is false).",
+              "schema": {
+                "properties": {
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "429": {
+              "description": "Rate limit exceeded — more than 5 requests per minute."
+            },
+            "500": {
+              "description": "The analysis failed.",
+              "schema": {
+                "properties": {
+                  "message": {
+                    "example": "Internal server error",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Analyse the latest live snapshot",
+          "tags": [
+            "Continuous Monitoring"
+          ]
+        }
+      },
+      "/v1/history/pcap/{pcap_id}/reanalyze": {
+        "post": {
+          "description": "Runs the analysis of an uploaded capture again (traffic graph, roles, the 5G signalling report), stores the new result in place of the old one and returns it. Use it after an engine update: results stored before then lack newer keys such as \"signalling\".\nRate limit: 5 requests per minute per authenticated user.\n",
+          "parameters": [
+            {
+              "description": "Id of the capture in History (GET /v1/history/pcaps).",
+              "in": "path",
+              "name": "pcap_id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "200": {
+              "description": "The new stored result (as GET /v1/history/pcap/{pcap_id}/result returns it).",
+              "schema": {
+                "properties": {
+                  "graph": {
+                    "description": "Nodes and links of the conversation graph.",
+                    "type": "object"
+                  },
+                  "role_details": {
+                    "description": "Map of IP address to {role, confidence, reasoning}.",
+                    "type": "object"
+                  },
+                  "roles": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "description": "Map of IP address to role.",
+                    "type": "object"
+                  },
+                  "signalling": {
+                    "description": "The 5G signalling report, as in POST /automated-analysis (omitted, with a warning, when it could not be computed). Holds subscriber identifiers (imsi).\n",
+                    "type": "object"
+                  },
+                  "total_packets": {
+                    "type": "integer"
+                  },
+                  "warnings": {
+                    "description": "Only present when part of the work failed while the rest succeeded.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "403": {
+              "description": "The capture belongs to another user.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "example": "Access denied",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "404": {
+              "description": "No capture with this id.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "example": "Not found",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "410": {
+              "description": "The capture's file is no longer on disk.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "example": "File no longer exists on disk",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "429": {
+              "description": "Rate limit exceeded — more than 5 requests per minute."
+            },
+            "500": {
+              "description": "The analysis failed; the capture is marked ERROR and its earlier result is kept.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "example": "Analysis failed",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Re-analyse a stored capture",
+          "tags": [
+            "History"
           ]
         }
       },

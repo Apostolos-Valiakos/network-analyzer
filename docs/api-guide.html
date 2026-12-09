@@ -79,7 +79,7 @@ flows = requests.get(f"{BASE}/v1/network/statistics", headers=headers, timeout=3
   <tr><td><code>GET /v1/network/roles/latest</code></td><td>The latest live role snapshot: one row per IP with role, confidence and reasoning. The backend analyses the sensor's latest slice every minute by default (<code>source</code> is always <code>pcap</code>)</td><td><code>limit</code>, <code>format</code></td></tr>
   <tr><td><code>GET /v1/network/pcap/latest/full</code></td><td>The sensor's most recent capture file, full payloads (<code>.pcap</code>), up to about an hour of traffic</td><td>—</td></tr>
   <tr><td><code>GET /v1/network/pcap/headers</code></td><td>The traffic in a time window, packet headers only</td><td><code>start_time</code>, <code>end_time</code> (required)</td></tr>
-  <tr><td><code>POST /v1/analyze_live</code></td><td>Role analysis of the latest live snapshot (5 per minute)</td><td>—</td></tr>
+  <tr><td><code>POST /v1/analyze_live</code></td><td>Role analysis and <code>signalling</code> report of the latest live snapshot (5 per minute)</td><td>—</td></tr>
 </table>
 <p>Captures are only kept for a limited time on the sensor (typically 6–24 hours). Example, the last 10 minutes:</p>
 <pre><code>END=$(date +%s); START=$((END - 600))
@@ -114,9 +114,9 @@ curl -s -H "Authorization: Bearer $TOKEN" -o roles_and_ports.csv "http://&lt;ser
 <h3 id="ep-analysis">Captures and analysis</h3>
 <table>
   <tr><th>Endpoint</th><th>Notes</th></tr>
-  <tr><td><code>POST /automated-analysis</code></td><td>Upload a <code>.pcap</code> (multipart field <code>file</code>): stores it and returns packet count, graph, roles, <code>role_details</code> (confidence, reasoning, pod), a <code>summary</code> (bytes, duration, IP count, top protocols), <code>ue_sessions</code> (subscriber identifiers) and privacy records. 5 per minute</td></tr>
+  <tr><td><code>POST /automated-analysis</code></td><td>Upload a <code>.pcap</code> (multipart field <code>file</code>): stores it and returns packet count, graph, roles, <code>role_details</code> (confidence, reasoning, pod), a <code>summary</code> (bytes, duration, IP count, top protocols), <code>ue_sessions</code> (subscriber identifiers), privacy records and <code>signalling</code> (the 5G signalling report, see below). 5 per minute</td></tr>
   <tr><td><code>GET /analyze-saved-pcap/{filename}</code></td><td>Packet count, conversation graph and per-IP protocol stacks (e.g. <code>sctp:ngap:nas-5gs</code>) of a stored capture</td></tr>
-  <tr><td><code>POST /run_pipeline</code></td><td>Role assessment of a stored capture, with confidence and reasoning; optional <code>selected_ips</code>. 10 per minute</td></tr>
+  <tr><td><code>POST /run_pipeline</code></td><td>Role assessment of a stored capture, with confidence and reasoning, and its <code>signalling</code> report; optional <code>selected_ips</code> (narrows the roles, not the report). 10 per minute</td></tr>
   <tr><td><code>GET /save_roles?file=&amp;type=json|csv</code></td><td>Role summary download</td></tr>
   <tr><td><code>GET /suggested_clusters?file=</code>, <code>POST /clustering</code></td><td>Suggested cluster count; agglomerative clustering with anomaly flags (10 per minute)</td></tr>
   <tr><td><code>POST /save-results</code>, <code>GET /clustering-output/{filename}</code></td><td>Save and download clustering results</td></tr>
@@ -125,12 +125,24 @@ curl -s -H "Authorization: Bearer $TOKEN" -o roles_and_ports.csv "http://&lt;ser
   <tr><td><code>POST /start-analysis-from-websocket</code></td><td>The server captures from a sensor's packet stream for <code>seconds</code> (1–3600), saves the capture for you and analyses it. 202 at once; the outcome arrives on that WebSocket and in History</td></tr>
 </table>
 <p>You can only access your own files; admins can access all.</p>
+<p id="signalling">The <code>signalling</code> report (object, omitted with a warning when it could not be computed):</p>
+<table>
+  <tr><th>Key</th><th>Content</th></tr>
+  <tr><td><code>totals</code></td><td><code>messages</code>, <code>failures</code>, <code>procedures</code>, <code>ues</code>, <code>sbi_requests</code> (exact, also when lists are cut)</td></tr>
+  <tr><td><code>messages</code></td><td><code>protocol</code> (<code>NGAP</code>, <code>NAS-5GS</code>, <code>E2AP</code>, <code>PFCP</code>, <code>GTPv2</code>, <code>SBI</code>), <code>message</code>, <code>count</code>, <code>failures</code>, <code>first</code>, <code>last</code>. NAS counts only inside NGAP; NAS that core functions relay over SBI is not counted again</td></tr>
+  <tr><td><code>pairs</code></td><td>The same per <code>src</code> → <code>dst</code> and protocol, with a count per message</td></tr>
+  <tr><td><code>sbi</code></td><td><code>service</code>, <code>method</code>, templated <code>path</code> (<code>{supi}</code>, <code>{gpsi}</code>, <code>{id}</code>; no query string), <code>count</code>, <code>failures</code> (4xx/5xx), <code>statuses</code> (incl. <code>no response</code>)</td></tr>
+  <tr><td><code>procedure_summary</code>, <code>procedures</code></td><td>UE Registration, Authentication, Security Mode, PDU Session Establishment, NG Setup, E2 Setup, PFCP Association Setup and Session Establishment / Modification / Deletion. <code>result</code>: <code>success</code>, <code>reject</code> (NAS reject), <code>failure</code> (unsuccessful outcome, PFCP cause not accepted, Authentication failure), <code>incomplete</code> (no answer in the capture) or <code>unknown</code> (the answer was in ciphered NAS); <code>start</code>, <code>duration_ms</code>, <code>cause</code>, <code>ue</code></td></tr>
+  <tr><td><code>failures</code></td><td><code>time</code>, <code>protocol</code>, <code>message</code>, <code>cause</code>, <code>src</code>, <code>dst</code>, <code>ue</code></td></tr>
+  <tr><td><code>ues</code></td><td>One per NGAP UE context: <code>label</code>, <code>gnb</code>, <code>amf</code>, <code>ran_ue_ngap_id</code>, <code>amf_ue_ngap_id</code>, <code>imsi</code> (when known; a subscriber identifier), <code>message_count</code>, <code>ciphered_count</code>, <code>timeline</code> (<code>time</code>, <code>direction</code> UL/DL, <code>ngap</code>, <code>nas</code>, <code>failure</code>)</td></tr>
+  <tr><td><code>truncated</code></td><td>Which lists were cut: 50 UEs × 200 messages, 50 failures, 50 procedures. A warning says so too</td></tr>
+</table>
 
 <h3 id="ep-other">History, users, internal</h3>
 <table>
   <tr><td><code>GET /v1/history/pcaps</code>, <code>/generated</code>, <code>/clusters</code></td><td>Your uploads, generated captures, clustering results</td></tr>
   <tr><td><code>GET /v1/history/pcap/{id}/result</code>, <code>/cluster/{id}/result</code></td><td>Stored result</td></tr>
-  <tr><td><code>POST /v1/history/pcap/{id}/reanalyze</code>, <code>DELETE /v1/history/pcap/{id}</code>, <code>DELETE /v1/history/cluster/{id}</code></td><td>Re-run (5 per minute) and delete</td></tr>
+  <tr><td><code>POST /v1/history/pcap/{id}/reanalyze</code>, <code>DELETE /v1/history/pcap/{id}</code>, <code>DELETE /v1/history/cluster/{id}</code></td><td>Re-run (5 per minute; the stored result then also has <code>signalling</code>) and delete</td></tr>
   <tr><td><code>GET /auth/users</code>, <code>POST /auth/register</code>, <code>DELETE /auth/users/{id}</code></td><td>Admins only</td></tr>
   <tr><td><code>POST /v1/ingest/zeek</code></td><td>Internal: the sensor posts flows with the <code>X-Internal-Token</code> header, not a login token</td></tr>
   <tr><td><code>POST /v1/ingest/hubble</code></td><td>Internal: the sensor's Hubble agent (or, without Hubble, its Kubernetes API agent with <code>"source": "k8s-api"</code>) posts which pod or Service owned which IP, and flows per minute, with the same header</td></tr>

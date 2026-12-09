@@ -139,6 +139,21 @@ def test_ue_analysis(capture, capture_copy, snapshot):
 
 
 @needs_tshark
+def test_signalling_report(capture, capture_copy, snapshot):
+    """The 5G signalling report: sample.pcap holds an NG Setup and one UE's
+    registration (ciphered after Security Mode); ppc_5g_and_oran.pcap an NG
+    Setup and two E2 Setup requests without answers."""
+    import signalling_report
+
+    report, warnings = signalling_report.build(capture_copy(capture))
+    snapshot.assert_match(
+        f"signalling__{_stem(capture)}",
+        {"report": report, "warnings": warnings},
+        tools={"tshark": tshark_version()},
+    )
+
+
+@needs_tshark
 def test_role_pipeline_worker(capture, capture_copy, snapshot, app, fresh_db, tmp_path, monkeypatch):
     """The worker that /run_pipeline and /automated-analysis start in a child
     process, run in-process so the test sees exactly what it returns."""

@@ -103,17 +103,139 @@
       "10.250.100.45": "NEAR_RT_RIC",
       "10.8.0.11": "Unidentified"
     },
+    "signalling": {
+      "failures": [],
+      "messages": [
+        {
+          "count": 2,
+          "failures": 0,
+          "first": 1781168381.596775,
+          "last": 1781168381.616087,
+          "message": "E2setup",
+          "protocol": "E2AP"
+        },
+        {
+          "count": 1,
+          "failures": 0,
+          "first": 1781168381.588612,
+          "last": 1781168381.588612,
+          "message": "NGSetup",
+          "protocol": "NGAP"
+        },
+        {
+          "count": 1,
+          "failures": 0,
+          "first": 1781168381.59546,
+          "last": 1781168381.59546,
+          "message": "NGSetup (successful outcome)",
+          "protocol": "NGAP"
+        }
+      ],
+      "pairs": [
+        {
+          "count": 2,
+          "dst": "10.250.100.45",
+          "failures": 0,
+          "first": 1781168381.596775,
+          "last": 1781168381.616087,
+          "messages": {
+            "E2setup": 2
+          },
+          "protocol": "E2AP",
+          "src": "10.250.100.42"
+        },
+        {
+          "count": 1,
+          "dst": "10.250.100.42",
+          "failures": 0,
+          "first": 1781168381.59546,
+          "last": 1781168381.59546,
+          "messages": {
+            "NGSetup (successful outcome)": 1
+          },
+          "protocol": "NGAP",
+          "src": "10.250.100.41"
+        },
+        {
+          "count": 1,
+          "dst": "10.250.100.41",
+          "failures": 0,
+          "first": 1781168381.588612,
+          "last": 1781168381.588612,
+          "messages": {
+            "NGSetup": 1
+          },
+          "protocol": "NGAP",
+          "src": "10.250.100.42"
+        }
+      ],
+      "procedure_summary": [
+        {
+          "failure": 0,
+          "incomplete": 2,
+          "procedure": "E2 Setup",
+          "reject": 0,
+          "success": 0,
+          "unknown": 0
+        },
+        {
+          "failure": 0,
+          "incomplete": 0,
+          "procedure": "NG Setup",
+          "reject": 0,
+          "success": 1,
+          "unknown": 0
+        }
+      ],
+      "procedures": [
+        {
+          "dst": "10.250.100.41",
+          "duration_ms": 6.848,
+          "procedure": "NG Setup",
+          "result": "success",
+          "src": "10.250.100.42",
+          "start": 1781168381.588612
+        },
+        {
+          "dst": "10.250.100.45",
+          "procedure": "E2 Setup",
+          "result": "incomplete",
+          "src": "10.250.100.42",
+          "start": 1781168381.596775
+        },
+        {
+          "dst": "10.250.100.45",
+          "procedure": "E2 Setup",
+          "result": "incomplete",
+          "src": "10.250.100.42",
+          "start": 1781168381.616087
+        }
+      ],
+      "sbi": [],
+      "totals": {
+        "failures": 0,
+        "messages": 4,
+        "procedures": 3,
+        "sbi_requests": 0,
+        "ues": 0
+      },
+      "truncated": {
+        "failures": false,
+        "procedures": false,
+        "ue_messages": false,
+        "ues": false
+      },
+      "ues": [],
+      "version": 1
+    },
     "total_packets": 236
   },
   "recorded_with": {
-    "tshark": "4.6"
+    "tshark": "5.0"
   },
   "same_output_with": [
     {
       "tshark": "4.4"
-    },
-    {
-      "tshark": "5.0"
     }
   ]
 }

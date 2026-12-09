@@ -3,6 +3,7 @@ import logging
 import os
 from pathlib import Path
 
+from flasgger import swag_from
 from flask import Blueprint, jsonify
 from flask_jwt_extended import jwt_required
 
@@ -13,7 +14,7 @@ from analysis_service import LEGACY_CACHE_SUFFIXES, analysis_error_response, run
 from extensions import limiter
 from models import db, ClusterResult, IpRole, PcapFile
 from packet_table import CACHE_SUFFIX as PACKET_CACHE_SUFFIX
-from settings import CLUSTERING_OUTPUT_DIR
+from settings import CLUSTERING_OUTPUT_DIR, doc
 
 logger = logging.getLogger(__name__)
 
@@ -133,6 +134,7 @@ def get_cluster_history_result(cluster_id):
 @bp.route("/v1/history/pcap/<pcap_id>/reanalyze", methods=["POST"])
 @jwt_required()
 @limiter.limit("5 per minute")
+@swag_from(doc("reanalyze_pcap.yml"))
 def reanalyze_pcap(pcap_id):
     record, err = record_for_user(PcapFile, pcap_id)
     if err:

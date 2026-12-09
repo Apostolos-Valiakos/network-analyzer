@@ -232,6 +232,8 @@ def automated_analysis():
         }
         if summary is not None:
             response["summary"] = summary
+        if "signalling" in stored_result:
+            response["signalling"] = stored_result["signalling"]
         if warnings:
             response["warnings"] = warnings
         return jsonify(response), 200

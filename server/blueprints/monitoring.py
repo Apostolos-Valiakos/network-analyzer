@@ -420,6 +420,7 @@ def export_network_statistics():
 @bp.route("/v1/analyze_live", methods=["POST"])
 @jwt_required()
 @limiter.limit("5 per minute")
+@swag_from(doc("analyze_live.yml"))
 def analyze_live():
     """Analyses the latest live snapshot (latest_snapshot.pcap, refreshed by
     the snapshot scheduler every SNAPSHOT_INTERVAL_SECONDS)."""

@@ -67,6 +67,20 @@ FIELDS = [
     "nas-5gs.sm.pdu_addr_inf_ipv4",
     "tcp.stream",
     "http2.streamid",
+    # The 5G signalling report (signalling_report.py)
+    "ngap.NGAP_PDU",
+    "e2ap.E2AP_PDU",
+    "nas-5gs.security_header_type",
+    "nas-5gs.mm.message_type",
+    "nas-5gs.sm.message_type",
+    "nas-5gs.mm.5gmm_cause",
+    "nas-5gs.sm.5gsm_cause",
+    "pfcp.seqno",
+    "pfcp.cause",
+    "gtpv2.message_type",
+    "http2.type",
+    "http2.headers.method",
+    "http2.headers.status",
 ]
 _INDEX = {name: i for i, name in enumerate(FIELDS)}
 

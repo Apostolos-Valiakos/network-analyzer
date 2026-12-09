@@ -109,6 +109,28 @@ responses:
               role: "NEAR_RT_RIC"
               confidence: 0.95
               reasoning: "E2AP control-plane traffic observed as the RIC side of the association (SCTP dst 36422)."
+        signalling:
+          type: object
+          description: >
+            The 5G signalling report (omitted, with a warning, when it could
+            not be computed). "totals" (messages, failures, procedures, ues,
+            sbi_requests); "messages" (protocol NGAP / NAS-5GS / E2AP / PFCP /
+            GTPv2 / SBI, message, count, failures, first, last); "pairs" (the
+            same per src -> dst and protocol, with a count per message);
+            "sbi" (service, method, templated path without identifiers,
+            count, failures, statuses); "procedure_summary" and "procedures"
+            (UE Registration, Authentication, Security Mode, PDU Session
+            Establishment, NG Setup, E2 Setup, PFCP Association Setup and
+            Session Establishment / Modification / Deletion; result success,
+            reject, failure, incomplete or unknown when the answer was
+            ciphered; start, duration_ms, cause); "failures" (NAS rejects,
+            NGAP/E2AP unsuccessful outcomes, NGAP Error Indication, PFCP cause
+            not accepted, SBI 4xx/5xx); "ues" (one timeline per NGAP UE
+            context: label, gnb, amf, ran_ue_ngap_id, amf_ue_ngap_id, imsi
+            when known, messages with direction UL/DL, NGAP and NAS names);
+            "truncated". Lists are capped (50 UEs x 200 messages, 50 failures,
+            50 procedures); totals stay exact and a warning says what was cut.
+            Times are Unix epoch seconds. Holds subscriber identifiers (imsi).
         ip_role_details:
           type: object
           description: Same content as "ip_roles" above (pre-merge source field from the pipeline).

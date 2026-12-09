@@ -151,6 +151,16 @@
         <NetworkGraph :graph-data="analysis.graph" />
       </v-card>
 
+      <!-- 5G signalling -->
+      <v-card class="themed-card rounded-xl pa-5 mb-5">
+        <div class="text-h6 font-weight-bold mb-1">5G signalling</div>
+        <p class="text-caption text-dim mb-3">
+          NGAP, NAS-5GS, E2AP, PFCP, GTPv2 and SBI messages, the procedures they
+          make up, their failures, and a timeline per UE.
+        </p>
+        <SignallingSection :report="signalling" />
+      </v-card>
+
       <!-- Subscribers & privacy -->
       <v-card class="themed-card rounded-xl pa-5 mb-5">
         <div class="text-h6 font-weight-bold mb-3">Subscribers &amp; privacy</div>
@@ -195,6 +205,7 @@
 <script>
 import ClusteringSection from "@/components/analyze/ClusteringSection.vue";
 import ProfileScanDialog from "@/components/analyze/ProfileScanDialog.vue";
+import SignallingSection from "@/components/analyze/SignallingSection.vue";
 import UeSessionsTable from "@/components/analyze/UeSessionsTable.vue";
 import NetworkGraph from "@/components/NetworkGraph.vue";
 import PrivacyPanel from "@/components/PrivacyPanel.vue";
@@ -209,6 +220,7 @@ const CACHE_KEY = "analyze:latest";
 export default {
   components: {
     ClusteringSection,
+    SignallingSection,
     NetworkGraph,
     PrivacyPanel,
     ProfileScanDialog,
@@ -261,6 +273,9 @@ export default {
         out[ip] = { role, confidence: null, reasoning: "" };
       });
       return out;
+    },
+    signalling() {
+      return (this.response && this.response.signalling) || null;
     },
     ueSessions() {
       return (this.response && this.response.ue_sessions) || [];
