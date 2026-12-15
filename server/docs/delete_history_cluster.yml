@@ -1,0 +1,38 @@
+tags:
+  - History
+summary: Delete a clustering run
+description: Deletes the stored clustering result.
+produces:
+  - application/json
+security:
+  - Bearer: []
+parameters:
+  - in: path
+    name: cluster_id
+    type: integer
+    required: true
+    description: Id of the run (GET /v1/history/clusters).
+responses:
+  200:
+    description: Deleted.
+    schema:
+      type: object
+      properties:
+        message:
+          type: string
+  401:
+    description: Missing, invalid or expired token.
+  403:
+    description: The run belongs to another user.
+    schema:
+      type: object
+      properties:
+        error:
+          type: string
+  404:
+    description: No such run.
+    schema:
+      type: object
+      properties:
+        error:
+          type: string

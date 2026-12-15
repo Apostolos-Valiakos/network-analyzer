@@ -1,0 +1,43 @@
+tags:
+  - History
+summary: Generated captures
+description: >
+  Captures recorded from the sensor's live stream on the Real Time page. Newest first. A user sees their own; an admin sees everyone's.
+produces:
+  - application/json
+security:
+  - Bearer: []
+responses:
+  200:
+    description: The captures.
+    schema:
+      type: array
+      items:
+        type: object
+        properties:
+          id:
+            type: integer
+          filename:
+            type: string
+            description: Stored file name (use it as pcap_file_path in POST /run_pipeline).
+          original_filename:
+            type: string
+          file_size:
+            type: integer
+            description: Bytes.
+          upload_time:
+            type: string
+            description: ISO 8601, UTC.
+          status:
+            type: string
+          source:
+            type: string
+            description: upload or generated.
+          has_result:
+            type: boolean
+            description: Whether an analysis result is stored (GET /v1/history/pcap/{pcap_id}/result).
+          username:
+            type: string
+            description: Owner.
+  401:
+    description: Missing, invalid or expired token.

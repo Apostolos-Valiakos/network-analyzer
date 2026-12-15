@@ -62,7 +62,7 @@
               ></v-switch>
               <v-btn
                 color="primary"
-                @click="fetchStatistics"
+                @click="apply"
                 :loading="loading"
                 width="120"
                 >Apply</v-btn
@@ -167,12 +167,23 @@
         <ScanPanel :analyzed-ips="analyzedIps" />
       </v-col>
     </v-row>
+
+    <v-row class="mt-2">
+      <v-col cols="12">
+        <JammingAlertsPanel
+          ref="jamming"
+          :start-time="startTimestamp"
+          :end-time="endTimestamp"
+        />
+      </v-col>
+    </v-row>
   </v-container>
 </template>
 
 <script>
 import { io } from "socket.io-client";
 import FlowLogTable from "@/components/monitoring/FlowLogTable.vue";
+import JammingAlertsPanel from "@/components/monitoring/JammingAlertsPanel.vue";
 import LiveAnalysisPanel from "@/components/monitoring/LiveAnalysisPanel.vue";
 import MonitoringCharts from "@/components/monitoring/MonitoringCharts.vue";
 import ScanPanel from "@/components/monitoring/ScanPanel.vue";
@@ -186,7 +197,7 @@ function localDateTimeInput(date) {
 
 export default {
   name: "ContinuousMonitoring",
-  components: { FlowLogTable, LiveAnalysisPanel, MonitoringCharts, ScanPanel },
+  components: { FlowLogTable, JammingAlertsPanel, LiveAnalysisPanel, MonitoringCharts, ScanPanel },
   data() {
     return {
       startTime: localDateTimeInput(new Date(Date.now() - 3600000)),
@@ -250,6 +261,12 @@ export default {
         this.stats = [...newFlows, ...this.stats].slice(0, 1000);
       }
     });
+    this.socket.on("jamming_alert", (alerts) => {
+      const panel = this.$refs.jamming;
+      if (this.isLive && panel && typeof panel.addAlerts === "function") {
+        panel.addAlerts(alerts);
+      }
+    });
   },
   beforeDestroy() {
     this.socket.disconnect();
@@ -260,6 +277,11 @@ export default {
       this.snackbarText = text;
       this.snackbarType = type;
       this.snackbar = true;
+    },
+    apply() {
+      this.fetchStatistics();
+      const panel = this.$refs.jamming;
+      if (panel && typeof panel.load === "function") panel.load();
     },
     async fetchStatistics() {
       this.loading = true;

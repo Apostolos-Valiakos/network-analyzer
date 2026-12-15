@@ -1,0 +1,40 @@
+tags:
+  - History
+summary: Delete a capture
+description: >
+  Deletes the capture, its stored result and its packet-table cache (the
+  cache holds data from the capture).
+produces:
+  - application/json
+security:
+  - Bearer: []
+parameters:
+  - in: path
+    name: pcap_id
+    type: string
+    required: true
+    description: Id of the capture (GET /v1/history/pcaps or /v1/history/generated).
+responses:
+  200:
+    description: Deleted.
+    schema:
+      type: object
+      properties:
+        message:
+          type: string
+  401:
+    description: Missing, invalid or expired token.
+  403:
+    description: The capture belongs to another user.
+    schema:
+      type: object
+      properties:
+        error:
+          type: string
+  404:
+    description: No such capture.
+    schema:
+      type: object
+      properties:
+        error:
+          type: string

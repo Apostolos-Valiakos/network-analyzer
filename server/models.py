@@ -177,6 +177,22 @@ class ProfileScanJob(db.Model):
     updated_at = db.Column(db.DateTime, nullable=False)
 
 
+class JammingAlert(db.Model):
+    """One jamming status or event line from SNT's xApp (POST
+    /v1/ingest/alerts, jamming_alerts.py). A TimescaleDB hypertable on ts when
+    TimescaleDB is installed. A resent record (same ts, session and event) is
+    stored once."""
+
+    __tablename__ = "jamming_alerts"
+    ts = db.Column(db.DateTime, primary_key=True, nullable=False)  # the xApp's timestamp
+    session_id = db.Column(db.String(128), primary_key=True, nullable=False)
+    event = db.Column(db.String(64), primary_key=True, nullable=False)
+    jamming_class = db.Column(db.String(64), nullable=False)
+    confidence = db.Column(db.Float, nullable=False)
+    jammed_slot_ratio = db.Column(db.Float, nullable=False)
+    received_at = db.Column(db.DateTime, nullable=False, index=True)  # PENM's clock
+
+
 # ==========================================
 # LEGACY: MANUAL ANALYSIS MODELS
 # ==========================================

@@ -1,0 +1,35 @@
+tags:
+  - History
+summary: Stored clustering result
+description: The capture's latest clustering result, as POST /clustering returned it.
+produces:
+  - application/json
+security:
+  - Bearer: []
+parameters:
+  - in: path
+    name: cluster_id
+    type: integer
+    required: true
+    description: Id of the run (GET /v1/history/clusters).
+responses:
+  200:
+    description: The stored result.
+    schema:
+      type: object
+  401:
+    description: Missing, invalid or expired token.
+  403:
+    description: The run belongs to another user.
+    schema:
+      type: object
+      properties:
+        error:
+          type: string
+  404:
+    description: No such run, or no result stored for it.
+    schema:
+      type: object
+      properties:
+        error:
+          type: string

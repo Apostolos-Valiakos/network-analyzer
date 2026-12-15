@@ -1,0 +1,39 @@
+tags:
+  - Jamming Alerts
+summary: Current Jamming State per Session
+description: >
+  For every session_id with stored alerts: its newest record, since when it
+  has been in its current jamming_class, and its newest event other than
+  "status". Sorted by session_id.
+produces:
+  - application/json
+security:
+  - Bearer: []
+responses:
+  200:
+    description: One entry per session.
+    schema:
+      type: array
+      items:
+        type: object
+        properties:
+          session_id: {type: string, example: "xtrust-gnb-01"}
+          timestamp: {type: number, description: xApp time of the newest record, Unix epoch seconds}
+          timestamp_iso: {type: string, example: "2026-12-14T10:42:39.511Z"}
+          event: {type: string, example: "status"}
+          jamming_class: {type: string, example: "without"}
+          confidence: {type: number, example: 0.0}
+          jammed_slot_ratio: {type: number, example: 0.0}
+          received_at: {type: number, description: When PENM received the newest record, Unix epoch seconds}
+          class_since: {type: number, description: xApp time since which the session has had this jamming_class}
+          last_event:
+            type: object
+            description: The newest jamming_detected / type_changed / cleared (same fields), or null.
+  401:
+    description: Missing or invalid login token.
+  500:
+    description: Database error.
+    schema:
+      type: object
+      properties:
+        error: {type: string, example: "Internal server error"}

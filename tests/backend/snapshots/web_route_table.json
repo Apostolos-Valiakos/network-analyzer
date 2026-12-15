@@ -208,6 +208,24 @@
         "GET": 401
       }
     },
+    "/v1/alerts": {
+      "methods": [
+        "GET"
+      ],
+      "rate_limits": [],
+      "without_login": {
+        "GET": 401
+      }
+    },
+    "/v1/alerts/state": {
+      "methods": [
+        "GET"
+      ],
+      "rate_limits": [],
+      "without_login": {
+        "GET": 401
+      }
+    },
     "/v1/analyze_live": {
       "methods": [
         "POST"
@@ -291,6 +309,17 @@
       "rate_limits": [],
       "without_login": {
         "GET": 401
+      }
+    },
+    "/v1/ingest/alerts": {
+      "methods": [
+        "POST"
+      ],
+      "rate_limits": [
+        "300 per 1 minute"
+      ],
+      "without_login": {
+        "POST": 400
       }
     },
     "/v1/ingest/hubble": {

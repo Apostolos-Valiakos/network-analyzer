@@ -51,6 +51,12 @@ services:
       SNAPSHOT_RETENTION_HOURS: ${SNAPSHOT_RETENTION_HOURS:-168}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
+      # Jamming alerts from SNT's xApp (POST /v1/ingest/alerts); see .env.example
+      ALERTS_TOKEN: ${ALERTS_TOKEN:-}
+      ALERTS_RATE_LIMIT: ${ALERTS_RATE_LIMIT:-300 per minute}
+      ALERTS_MAX_BYTES: ${ALERTS_MAX_BYTES:-1048576}
+      ALERTS_MAX_RECORDS: ${ALERTS_MAX_RECORDS:-1000}
+      ALERTS_RETENTION_HOURS: ${ALERTS_RETENTION_HOURS:-168}
       PORT: "5555"
     volumes:
       - backend_uploads:/app/uploads

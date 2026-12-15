@@ -1,4 +1,5 @@
 """Login and user administration."""
+from flasgger import swag_from
 from flask import Blueprint, g, jsonify, request
 from flask_jwt_extended import create_access_token
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -6,12 +7,14 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from access import admin_required
 from extensions import limiter
 from models import db, User
+from settings import doc
 
 bp = Blueprint("auth", __name__)
 
 
 @bp.route("/auth/login", methods=["POST"])
 @limiter.limit("10 per minute")
+@swag_from(doc("auth_login.yml"))
 def login():
     data = request.get_json(silent=True) or {}
     username = data.get("username", "").strip()
@@ -27,6 +30,7 @@ def login():
 
 @bp.route("/auth/register", methods=["POST"])
 @admin_required
+@swag_from(doc("auth_register.yml"))
 def register():
     data = request.get_json(silent=True) or {}
     username = data.get("username", "").strip()
@@ -49,6 +53,7 @@ def register():
 
 @bp.route("/auth/users", methods=["GET"])
 @admin_required
+@swag_from(doc("auth_list_users.yml"))
 def list_users():
     users = User.query.order_by(User.created_at.asc()).all()
     return jsonify([
@@ -64,6 +69,7 @@ def list_users():
 
 @bp.route("/auth/users/<int:user_id>", methods=["DELETE"])
 @admin_required
+@swag_from(doc("auth_delete_user.yml"))
 def delete_user(user_id):
     if user_id == g.current_user.id:
         return jsonify({"error": "Cannot delete your own account"}), 400

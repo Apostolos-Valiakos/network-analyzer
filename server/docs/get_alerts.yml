@@ -1,0 +1,79 @@
+tags:
+  - Jamming Alerts
+summary: List Jamming Alerts
+description: >
+  Stored jamming alerts (from POST /v1/ingest/alerts) whose xApp timestamp
+  is in the time range, newest first.
+produces:
+  - application/json
+  - text/csv
+security:
+  - Bearer: []
+parameters:
+  - name: start_time
+    in: query
+    type: number
+    required: false
+    description: Start, Unix epoch seconds. Defaults to 0.
+    example: 1797158400
+  - name: end_time
+    in: query
+    type: number
+    required: false
+    description: End, Unix epoch seconds. Defaults to now.
+    example: 1797244800
+  - name: session_id
+    in: query
+    type: string
+    required: false
+    description: Only this session (exact match).
+    example: "xtrust-gnb-01"
+  - name: events
+    in: query
+    type: string
+    required: false
+    description: Comma-separated event types to keep, e.g. to leave out the status lines.
+    example: "jamming_detected,type_changed,cleared"
+  - name: limit
+    in: query
+    type: integer
+    required: false
+    default: 1000
+    description: Maximum number of alerts (1-10000).
+  - name: format
+    in: query
+    type: string
+    required: false
+    default: json
+    enum: [json, csv]
+    description: Response format (CSV is a download).
+responses:
+  200:
+    description: The alerts (a JSON array, or a CSV file when format=csv).
+    schema:
+      type: array
+      items:
+        type: object
+        properties:
+          session_id: {type: string, example: "xtrust-gnb-01"}
+          timestamp: {type: number, description: xApp time, Unix epoch seconds, example: 1797158539.511}
+          timestamp_iso: {type: string, description: xApp time, ISO-8601 UTC, example: "2026-12-14T10:42:19.511Z"}
+          event: {type: string, example: "jamming_detected"}
+          jamming_class: {type: string, example: "constant"}
+          confidence: {type: number, example: 0.95}
+          jammed_slot_ratio: {type: number, example: 1.0}
+          received_at: {type: number, description: When PENM received it, Unix epoch seconds}
+  400:
+    description: Bad start_time, end_time, limit or format.
+    schema:
+      type: object
+      properties:
+        error: {type: string}
+  401:
+    description: Missing or invalid login token.
+  500:
+    description: Database error.
+    schema:
+      type: object
+      properties:
+        error: {type: string, example: "Internal server error"}
