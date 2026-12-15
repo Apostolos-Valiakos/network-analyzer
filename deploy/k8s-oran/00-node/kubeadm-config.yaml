@@ -1,0 +1,27 @@
+# kubeadm configuration for the O-RAN testbed (single node).
+# install-kubernetes.sh replaces __VM_IP__ and __K8S_VERSION__ and runs
+#   sudo kubeadm init --config <the result>
+#
+#   - podSubnet 10.244.0.0/16: Flannel's default; it must not overlap the lab
+#     network or the UE pool 10.45.0.0/16
+#   - cgroupDriver systemd, the same as containerd's SystemdCgroup = true
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: InitConfiguration
+localAPIEndpoint:
+  advertiseAddress: __VM_IP__
+nodeRegistration:
+  criSocket: unix:///run/containerd/containerd.sock
+---
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: ClusterConfiguration
+kubernetesVersion: v__K8S_VERSION__
+clusterName: xtrust6g-oran-testbed
+controlPlaneEndpoint: "__VM_IP__:6443"
+networking:
+  podSubnet: 10.244.0.0/16
+  serviceSubnet: 10.96.0.0/12
+  dnsDomain: cluster.local
+---
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+cgroupDriver: systemd

@@ -3,8 +3,8 @@
 # install-oran.sh: builds the whole O-RAN testbed of
 # docs/local/kubernetes-testbed-oran.html (steps 3-17) with one command.
 #
-# Standalone: copy only this file to a fresh Ubuntu 20.04 VM (static IP set,
-# guide steps 1-2) and run it as your normal user (it calls sudo itself):
+# Standalone: copy only this file to a fresh Ubuntu 22.04 or 24.04 VM (static
+# IP set, guide steps 1-2) and run it as your normal user (it calls sudo itself):
 #
 #   scp deploy/k8s-oran/install-oran.sh <user>@<vm>:
 #   ./install-oran.sh                # asks for its inputs, then runs unattended
@@ -14,9 +14,11 @@
 #
 # It asks at the start for: the VM IP, the repository URL and branch, and the
 # folder to clone into. It then installs the dependencies, clones this
-# repository and ric-dep (pinned), installs Kubernetes with ric-dep's script,
-# applies the two fixes, installs the RIC platform, builds all images (hours),
-# and deploys the core, CU/DU/srsUE, PENM, hw-python and the KPM xApp.
+# repository and ric-dep (pinned), installs Kubernetes 1.37 with Docker's
+# containerd (deploy/k8s-oran/00-node/install-kubernetes.sh; ric-dep's own
+# installer only supports Ubuntu up to 20.04), installs the RIC platform with
+# ric-dep, builds all images (hours), and deploys the core, CU/DU/srsUE, PENM,
+# hw-python and the KPM xApp.
 #
 # Problems:
 #   - Hardware below the requirements (fewer than 8 vCPUs, under 16 GB RAM,
@@ -46,6 +48,14 @@
 set -Eeuo pipefail
 
 # ---------------------------------------------------------------- constants
+# Kubernetes and tools (install-kubernetes.sh installs exactly these)
+K8S_VERSION="1.37.4"
+DOCKER_VERSION="29.10.2"
+CONTAINERD_VERSION="2.4.3"
+HELM_VERSION="3.14.4"
+FLANNEL_VERSION="v0.28.11"
+# dms_cli pins Flask 1.1.1 / PyYAML 5.3, which do not install on Python 3.10+
+DMS_PYTHON_IMAGE="python:3.8.20-slim"
 RIC_DEP_URL="https://github.com/o-ran-sc/ric-plt-ric-dep"
 RIC_DEP_COMMIT="d9298b0865"
 RIC_RECIPE="../RECIPE_EXAMPLE/example_recipe_oran_m_release.yaml"
@@ -69,16 +79,15 @@ PROBLEMS_FILE="$STATE_DIR/problems"
 CRED_FILE="$HOME/oran-credentials.txt"
 LOG="$STATE_DIR/install-$(date +%Y%m%d-%H%M%S).log"
 
-STEPS=(packages clone_repo clone_ricdep kubernetes post_ric namespaces ric_platform
+STEPS=(packages clone_repo clone_ricdep kubernetes namespaces ric_platform
        images secrets core subscriber ran e2e_ue penm hw_python kpm_xapp)
 
 declare -A STEP_TEXT=(
-  [packages]="Install base packages (git, curl, jq, python3-venv, conntrack, ...)"
+  [packages]="Install base packages (git, curl, jq, gnupg, conntrack, ...)"
   [clone_repo]="Clone this repository"
   [clone_ricdep]="Clone ric-dep at $RIC_DEP_COMMIT"
-  [kubernetes]="Kubernetes 1.28, Docker, Flannel, Helm (ric-dep install_k8s_and_helm.sh)"
-  [post_ric]="containerd SystemdCgroup, Flannel pin, kubectl, modules, storage, node label"
-  [namespaces]="Namespaces team-5g and team-penm"
+  [kubernetes]="Kubernetes $K8S_VERSION, Docker $DOCKER_VERSION, containerd $CONTAINERD_VERSION, Flannel, Helm, storage, node label"
+  [namespaces]="Namespaces team-5g and team-penm, placement policy"
   [ric_platform]="RIC platform, M release (ric-dep bin/install)"
   [images]="Build all images and load them into containerd (hours)"
   [secrets]="Secrets (new hnet keys, WebUI and PENM logins)"
@@ -87,7 +96,7 @@ declare -A STEP_TEXT=(
   [ran]="CU, DU and srsUE pods; NG/F1/E2 setup checks"
   [e2e_ue]="srsUE attach and pings (end-to-end check)"
   [penm]="PENM (database, backend, frontend, sensor)"
-  [hw_python]="hw-python xApp (dms_cli onboard + install)"
+  [hw_python]="hw-python xApp (dms_cli onboard + install, in a $DMS_PYTHON_IMAGE container)"
   [kpm_xapp]="KPM xApp (register with appmgr, subscribe, indications)"
 )
 
@@ -315,28 +324,29 @@ check_hardware() {   # below the requirements: list, ask once (or --accept-low-h
 
 preflight() {
     say "Preflight checks"
-    [ "$(lsb_release -rs 2>/dev/null)" = "20.04" ] \
-        || fail "Ubuntu 20.04 is required (ric-dep supports 16/18/20 only); this is $(lsb_release -ds 2>/dev/null)"
-    ok "Ubuntu 20.04"
-    [[ $(hostname) != *aux* ]] || fail "the hostname contains \"aux\"; ric-dep treats such hosts as auxiliary"
+    local release
+    release=$(. /etc/os-release && echo "$VERSION_ID")
+    case "$release" in
+        22.04|24.04) ok "Ubuntu $release" ;;
+        *) fail "Ubuntu 22.04 or 24.04 is required (Kubernetes $K8S_VERSION needs cgroup v2 and containerd 2.x); this is $(. /etc/os-release && echo "$PRETTY_NAME")" ;;
+    esac
     check_hardware
     ip -4 -o addr show | grep -qw "$VM_IP" || fail "no interface has $VM_IP: $(ip -4 -br addr)"
     ok "$VM_IP is on this machine"
     local url code
-    for url in https://github.com https://pkgs.k8s.io https://nexus3.o-ran-sc.org:10002/v2/ \
+    for url in https://github.com https://pkgs.k8s.io https://download.docker.com https://nexus3.o-ran-sc.org:10002/v2/ \
                https://nexus3.o-ran-sc.org:10004/v2/ https://registry-1.docker.io/v2/ https://get.helm.sh; do
         code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "$url" || true)
         [ "$code" != "000" ] || fail "cannot reach $url (internet access or DNS)"
     done
-    ok "internet: GitHub, pkgs.k8s.io, O-RAN SC registries, Docker Hub, get.helm.sh"
+    ok "internet: GitHub, pkgs.k8s.io, download.docker.com, O-RAN SC registries, Docker Hub, get.helm.sh"
 }
 
 # ---------------------------------------------------------------- steps
 step_packages() {
     sudo apt-get update
     sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
-        git curl jq ca-certificates openssl python3-venv python3-pip python3-dev build-essential \
-        conntrack open-vm-tools
+        git curl jq ca-certificates gnupg openssl conntrack open-vm-tools
     ok "base packages installed"
 }
 
@@ -353,7 +363,8 @@ step_clone_repo() {
         git clone -b "$BRANCH" "$REPO_URL" "$REPO_DIR"
     fi
     local f
-    for f in deploy/k8s-oran/00-node/post-ric-install.sh deploy/k8s-oran/scripts/build-images.sh \
+    for f in deploy/k8s-oran/00-node/install-kubernetes.sh deploy/k8s-oran/00-node/kubeadm-config.yaml \
+             deploy/k8s-oran/scripts/build-images.sh \
              deploy/k8s-oran/10-5g/srsran-du.yaml deploy/k8s/images/srsran/Dockerfile; do
         [ -f "$REPO_DIR/$f" ] || fail "$f is missing on branch $BRANCH: commit and push deploy/k8s-oran first"
     done
@@ -374,46 +385,43 @@ step_clone_ricdep() {
 }
 
 step_kubernetes() {
-    note "running ric-dep's install_k8s_and_helm.sh (it does not stop on its own errors; checked below)"
-    sudo bash -c "cd '$RICDEP_DIR/bin' && ./install_k8s_and_helm.sh" \
-        || warn "install_k8s_and_helm.sh exited non-zero; checking what it set up"
-    sudo test -f /etc/kubernetes/admin.conf || fail "kubeadm init did not produce /etc/kubernetes/admin.conf"
-    local kc=(sudo kubectl --kubeconfig /etc/kubernetes/admin.conf)
-    retry 300 10 bash -c "sudo kubectl --kubeconfig /etc/kubernetes/admin.conf get nodes --no-headers | grep -qw Ready" \
-        || fail "the node is not Ready 5 min after kubeadm init:
-$("${kc[@]}" get nodes 2>&1)"
-    local v
-    v=$("${kc[@]}" get nodes -o jsonpath='{.items[0].status.nodeInfo.kubeletVersion}')
-    [[ $v == v1.28.* ]] || fail "kubelet is $v, expected v1.28.x"
-    ok "node Ready, kubelet $v"
-    sudo helm version --short | grep -q '^v3\.14\.4' || fail "Helm 3.14.4 not installed: $(sudo helm version --short 2>&1)"
-    ok "Helm $(sudo helm version --short)"
-}
-
-restart_total() {
-    kubectl get pods -n kube-system -o jsonpath='{range .items[*]}{range .status.containerStatuses[*]}{.restartCount}{"\n"}{end}{end}' \
-        | awk '{s+=$1} END {print s+0}'
-}
-
-step_post_ric() {
-    bash "$REPO_DIR/deploy/k8s-oran/00-node/post-ric-install.sh"
-    retry 180 5 bash -c "kubectl get nodes --no-headers | grep -qw Ready" || fail "node not Ready after the containerd restart"
+    note "running deploy/k8s-oran/00-node/install-kubernetes.sh (Kubernetes $K8S_VERSION, Docker $DOCKER_VERSION, containerd $CONTAINERD_VERSION)"
+    VM_IP="$VM_IP" K8S_VERSION="$K8S_VERSION" DOCKER_VERSION="$DOCKER_VERSION" \
+        CONTAINERD_VERSION="$CONTAINERD_VERSION" HELM_VERSION="$HELM_VERSION" FLANNEL_VERSION="$FLANNEL_VERSION" \
+        bash "$REPO_DIR/deploy/k8s-oran/00-node/install-kubernetes.sh" \
+        || fail "install-kubernetes.sh failed (its last lines are above)"
+    retry 300 10 bash -c "kubectl get nodes --no-headers | grep -qw Ready" \
+        || fail "the node is not Ready:
+$(kubectl get nodes 2>&1)"
+    local v c
+    v=$(kubectl get nodes -o jsonpath='{.items[0].status.nodeInfo.kubeletVersion}')
+    [ "$v" = "v$K8S_VERSION" ] || fail "kubelet is $v, expected v$K8S_VERSION"
+    c=$(kubectl get nodes -o jsonpath='{.items[0].status.nodeInfo.containerRuntimeVersion}')
+    [ "$c" = "containerd://$CONTAINERD_VERSION" ] || fail "container runtime is $c, expected containerd://$CONTAINERD_VERSION"
+    sudo docker version --format '{{.Server.Version}}' | grep -qx "$DOCKER_VERSION" \
+        || fail "Docker is $(sudo docker version --format '{{.Server.Version}}' 2>&1), expected $DOCKER_VERSION"
     sudo grep -q 'SystemdCgroup = true' /etc/containerd/config.toml || fail "containerd SystemdCgroup is not true"
     kubectl -n kube-flannel get ds kube-flannel-ds -o jsonpath='{.spec.template.spec.containers[0].image}' \
-        | grep -q ':v0.28.11$' || fail "Flannel is not v0.28.11"
+        | grep -q ":$FLANNEL_VERSION\$" || fail "Flannel is not $FLANNEL_VERSION"
+    sudo helm version --short | grep -q "^v${HELM_VERSION}" || fail "Helm $HELM_VERSION not installed: $(sudo helm version --short 2>&1)"
     kubectl get storageclass local-path -o jsonpath='{.metadata.annotations.storageclass\.kubernetes\.io/is-default-class}' \
         | grep -qx true || fail "local-path is not the default StorageClass"
     kubectl get nodes -L xtrust6g-node --no-headers | grep -qw penm || fail "node label xtrust6g-node=penm missing"
     lsmod | grep -qw sctp || fail "sctp kernel module not loaded"
     wait_namespace kube-system 300
-    note "watching kube-system for 3 min for restarts (cgroup driver mismatch shows up as restarts)"
+    note "watching kube-system for 3 min for restarts (a cgroup driver mismatch shows up as restarts)"
     local before after
     before=$(restart_total)
     sleep 180
     after=$(restart_total)
     [ "$after" -le "$before" ] || fail "kube-system containers restarted $((after - before)) times in 3 min:
 $(kubectl get pods -n kube-system 2>&1)"
-    ok "containerd, Flannel v0.28.11, default StorageClass, node label, kube-system stable"
+    ok "node Ready: kubelet $v, $c, Docker $DOCKER_VERSION, Flannel $FLANNEL_VERSION, Helm $HELM_VERSION, default StorageClass, label, kube-system stable"
+}
+
+restart_total() {
+    kubectl get pods -n kube-system -o jsonpath='{range .items[*]}{range .status.containerStatuses[*]}{.restartCount}{"\n"}{end}{end}' \
+        | awk '{s+=$1} END {print s+0}'
 }
 
 step_namespaces() {
@@ -422,7 +430,26 @@ step_namespaces() {
         [ "$(kubectl get ns "$ns" -o jsonpath='{.metadata.labels.xtrust6g-node}')" = penm ] \
             || fail "namespace $ns has no label xtrust6g-node=penm"
     done
-    ok "team-5g and team-penm (placement policy left out: beta in 1.28)"
+    kubectl apply -f "$REPO_DIR/deploy/k8s/01-cluster/placement-policy.yaml"
+    # The policy must refuse a pod without the node selector. The binding can
+    # take a few seconds to become active; a server-side dry run stores nothing.
+    local out
+    if ! retry 60 5 bash -c "! kubectl -n team-5g run placement-policy-test --image=registry.k8s.io/pause:3.10 \
+            --restart=Never --dry-run=server >/dev/null 2>&1"; then
+        out=$(kubectl -n team-5g run placement-policy-test --image=registry.k8s.io/pause:3.10 --restart=Never --dry-run=server 2>&1)
+        fail "the placement policy did not refuse a pod without nodeSelector xtrust6g-node=penm in team-5g:
+$out"
+    fi
+    out=$(kubectl -n team-5g run placement-policy-test --image=registry.k8s.io/pause:3.10 --restart=Never --dry-run=server 2>&1 || true)
+    grep -q "require-team-node-selector" <<<"$out" \
+        || fail "a pod without the node selector was refused, but not by require-team-node-selector:
+$out"
+    kubectl -n team-5g run placement-policy-test --image=registry.k8s.io/pause:3.10 --restart=Never --dry-run=server \
+        --overrides='{"spec":{"nodeSelector":{"xtrust6g-node":"penm"}}}' >/dev/null 2>&1 \
+        || fail "the placement policy refused a pod that has nodeSelector xtrust6g-node=penm:
+$(kubectl -n team-5g run placement-policy-test --image=registry.k8s.io/pause:3.10 --restart=Never --dry-run=server \
+        --overrides='{"spec":{"nodeSelector":{"xtrust6g-node":"penm"}}}' 2>&1)"
+    ok "team-5g and team-penm; placement policy refuses pods without the node selector"
 }
 
 step_ric_platform() {
@@ -636,6 +663,7 @@ hw_python_healthy() {
 step_hw_python() {
     sudo env HW_TAG="$HW_PYTHON_IMAGE_TAG" CM_IMAGE="$CHARTMUSEUM_IMAGE" \
          APPMGR_URL="$APPMGR_URL" APPMGR_COMMIT="$APPMGR_COMMIT" \
+         DMS_DOCKERFILE="$REPO_DIR/deploy/k8s-oran/images/dms-cli/Dockerfile" \
          HW_URL="$HW_PYTHON_URL" HW_COMMIT="$HW_PYTHON_COMMIT" \
          bash -Eeuo pipefail -s <<'ROOT'
 export HOME=/root
@@ -650,12 +678,20 @@ curl -sf localhost:8090/health >/dev/null || { echo "chartmuseum on :8090 not he
 
 [ -d /root/appmgr/.git ] || git clone "$APPMGR_URL" /root/appmgr
 git -C /root/appmgr checkout -q "$APPMGR_COMMIT"
-if [ ! -x /root/dms-venv/bin/dms_cli ]; then
-    python3 -m venv /root/dms-venv
-    /root/dms-venv/bin/pip install --upgrade pip
-    /root/dms-venv/bin/pip install /root/appmgr/xapp_orchestrater/dev/xapp_onboarder
+DMS_IMAGE="dms-cli:$APPMGR_COMMIT"
+if ! docker image inspect "$DMS_IMAGE" >/dev/null 2>&1; then
+    docker build -t "$DMS_IMAGE" -f "$DMS_DOCKERFILE" /root/appmgr/xapp_orchestrater/dev/xapp_onboarder
 fi
-export PATH=/root/dms-venv/bin:$PATH CHART_REPO_URL=http://0.0.0.0:8090
+# dms_cli pins 2020 packages (Flask 1.1.1, PyYAML 5.3) that need Python 3.8:
+# it runs in its own container, with the host's helm and kubeconfig.
+dms_cli() {
+    docker run --rm --network host \
+        -v /usr/local/bin/helm:/usr/local/bin/helm:ro \
+        -v /etc/kubernetes/admin.conf:/root/.kube/config:ro \
+        -v "$PWD":/work -w /work \
+        -e CHART_REPO_URL=http://127.0.0.1:8090 \
+        "$DMS_IMAGE" "$@"
+}
 
 [ -d /root/hw-python/.git ] || git clone "$HW_URL" /root/hw-python
 git -C /root/hw-python checkout -q "$HW_COMMIT"
