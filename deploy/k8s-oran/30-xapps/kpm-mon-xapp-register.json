@@ -1,0 +1,9 @@
+{
+  "appName": "kpm-mon-xapp",
+  "appVersion": "621ade2",
+  "appInstanceName": "kpm-mon-xapp",
+  "httpEndpoint": "service-ricxapp-kpm-mon-xapp-http.ricxapp:8080",
+  "rmrEndpoint": "service-ricxapp-kpm-mon-xapp-rmr.ricxapp:4560",
+  "configPath": "",
+  "config": "{\"rmr\":{\"protPort\":\"tcp:4560\",\"maxSize\":2072,\"numWorkers\":1,\"txMessages\":[\"RIC_SUB_REQ\",\"RIC_SUB_DEL_REQ\",\"RIC_CONTROL_REQ\"],\"rxMessages\":[\"RIC_SUB_RESP\",\"RIC_SUB_FAILURE\",\"RIC_SUB_DEL_RESP\",\"RIC_SUB_DEL_FAILURE\",\"RIC_INDICATION\",\"RIC_CONTROL_ACK\",\"RIC_CONTROL_FAILURE\"],\"policies\":[]}}"
+}

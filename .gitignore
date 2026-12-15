@@ -140,3 +140,10 @@ mutants/
 .mutmut-cache
 # The sensor's settings hold the shared secret (start_sensor.sh, sensor.env.example)
 sensor.env
+
+# Kubeconfigs carry cluster access tokens (e.g. deploy/k8s/uth-kube-config.yaml from the ED team)
+*kube-config*.yaml
+*kubeconfig*
+
+# SNT test bundles (deploy/snt/scripts/make-bundle.sh)
+deploy/snt/build/

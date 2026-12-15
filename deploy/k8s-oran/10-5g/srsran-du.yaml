@@ -1,0 +1,147 @@
+# srsRAN DU (24.10, commit 9d5dd742a7, image built with ZMQ ON) in its own
+# pod, with srsUE (srsue.yaml) as its "radio" over ZeroMQ instead of a B210.
+#
+#   DU  tx: binds tcp://<DU pod IP>:2000   ->  srsUE rx connects to it
+#   DU  rx: connects tcp://<srsUE pod IP>:2001  <-  srsUE tx binds it
+#
+# ZMQ runs in lockstep: start the core, then the CU and DU, then srsUE. If the
+# DU restarts (new pod IP), restart srsUE too; srsUE keeps the old address.
+#
+# Cell (as chosen for this testbed): band 3 FDD, DL ARFCN 368500, 20 MHz,
+# SCS 15 kHz, PCI 1, PLMN 99970, TAC 1. srsUE needs 15 kHz SCS with FDD, so
+# the pdcch/prach settings below are the ones from srsRAN's own
+# configs/gnb_rf_b210_fdd_srsUE.yml (same commit): coreset0_index 12 for
+# 20 MHz, common search space 2, fallback DCI formats, PRACH index 1.
+#
+# F1-U: the DU sends uplink to the address the CU advertises (the ClusterIP of
+# srsran-cu-f1u, see srsran-cu.yaml); the CU sends downlink to nru.ext_addr.
+#
+# UNTESTED on Kubernetes.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: srsran-du-config
+  namespace: team-5g
+data:
+  du.yaml: |
+    gnb_id: 2
+    gnb_id_bit_length: 22
+    gnb_du_id: 1
+
+    f1ap:
+      cu_cp_addr: ${CU_IP}
+      bind_addr: ${POD_IP}
+
+    nru:
+      bind_addr: ${POD_IP}
+      ext_addr: ${POD_IP}
+
+    cell_cfg:
+      dl_arfcn: 368500
+      band: 3
+      channel_bandwidth_MHz: 20
+      common_scs: 15
+      plmn: "99970"
+      tac: 1
+      pci: 1
+      pdcch:
+        common:
+          ss0_index: 0
+          coreset0_index: 12
+        dedicated:
+          ss2_type: common
+          dci_format_0_1_and_1_1: false
+      prach:
+        prach_config_index: 1
+
+    ru_sdr:
+      device_driver: zmq
+      device_args: tx_port=tcp://${POD_IP}:2000,rx_port=tcp://${UE_IP}:2001,base_srate=23.04e6
+      srate: 23.04
+      tx_gain: 75
+      rx_gain: 75
+
+    e2:
+      enable_du_e2: true
+      addr: ${RIC_IP}
+      port: 32222              # e2term's NodePort (ric-dep: 32222 + index)
+      bind_addr: ${POD_IP}
+      e2sm_kpm_enabled: true
+      e2sm_rc_enabled: true
+
+    log:
+      filename: stdout
+      all_level: info
+---
+# Headless: srsUE resolves the DU's pod IP for its ZMQ rx connection.
+apiVersion: v1
+kind: Service
+metadata:
+  name: srsran-du
+  namespace: team-5g
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: srsran-du
+  ports:
+    - name: zmq-tx
+      port: 2000
+      protocol: TCP
+    - name: f1u
+      port: 2152
+      protocol: UDP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: srsran-du
+  namespace: team-5g
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: srsran-du
+  template:
+    metadata:
+      labels:
+        app: srsran-du
+        app.kubernetes.io/part-of: ran
+    spec:
+      nodeSelector:
+        xtrust6g-node: penm
+      containers:
+        - name: du
+          image: srsran-du:24.10-zmq
+          imagePullPolicy: IfNotPresent
+          command: ["render.sh", "/config/du.yaml", "/etc/srsran/du.yaml", "--",
+                    "srsdu", "-c", "/etc/srsran/du.yaml"]
+          env:
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            # render.sh waits until each name answers: the CU and srsUE pods
+            # must exist (they can start in any order).
+            - name: RESOLVE
+              value: "CU_IP=srsran-cu.team-5g.svc.cluster.local UE_IP=srsue.team-5g.svc.cluster.local RIC_IP=$(HOST_IP)"
+          securityContext:
+            capabilities:
+              add: ["SYS_NICE", "IPC_LOCK"]   # real-time thread priorities
+          resources:
+            requests: { cpu: "2", memory: 2Gi }
+            limits: { cpu: "4", memory: 4Gi }
+          volumeMounts:
+            - name: config
+              mountPath: /config/du.yaml
+              subPath: du.yaml
+      volumes:
+        - name: config
+          configMap:
+            name: srsran-du-config

@@ -1,0 +1,165 @@
+# srsRAN CU (25.10, commit 4bf1543936, image built with ZMQ ON) in its own
+# pod. The DU (srsran-du.yaml) and srsUE (srsue.yaml) are separate pods.
+#
+# The F1-U port problem, and how this file solves it
+# --------------------------------------------------
+# The CU has two GTP-U links: F1-U to the DU and NG-U to the UPF. In these
+# srsRAN versions:
+#   - the CU's NG-U port is fixed at 2152 (o_cu_up_builder.cpp),
+#   - the DU (24.10) binds F1-U on 2152 and always sends to the CU on 2152
+#     (apps/du/du.cpp),
+#   - the CU's F1-U port can be changed (cu_up.f1u.bind_port / peer_port),
+#     and the address it gives the DU is the socket's ext_addr.
+# A pod has one IP, so the CU binds F1-U on 2153 and advertises the ClusterIP
+# of Service srsran-cu-f1u as its F1-U address. That Service maps port 2152
+# to the CU pod's 2153, so the DU's packets to <ClusterIP>:2152 reach the CU's
+# F1-U socket (kube-proxy DNAT). NG-U stays on the pod IP, port 2152.
+#
+# UNTESTED. Known risk: kube-proxy's conntrack entry is made by the first
+# uplink packet. If the CU sends downlink to the DU first, the reply mapping
+# can clash and drop packets: start user traffic from the UE side (the
+# guide's ping), and see the guide's troubleshooting if user data fails.
+#
+# E2: CU-CP and CU-UP each connect to the RIC's e2term through its NodePort
+# 32222 on the node IP (status.hostIP), as the user chose.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: srsran-cu-config
+  namespace: team-5g
+data:
+  cu.yaml: |
+    gnb_id: 2
+    gnb_id_bit_length: 22
+    ran_node_name: srs-cu-01
+
+    cu_cp:
+      amf:
+        addr: ${AMF_IP}
+        port: 38412
+        bind_addr: ${POD_IP}
+        supported_tracking_areas:
+          - tac: 1
+            plmn_list:
+              - plmn: "99970"
+                tai_slice_support_list:
+                  - sst: 1
+                    sd: 66051
+                  - sst: 1
+                    sd: 131844
+      f1ap:
+        bind_addr: ${POD_IP}
+      inactivity_timer: 7200
+
+    cu_up:
+      f1u:
+        bind_port: 2153        # the DU reaches it as <srsran-cu-f1u ClusterIP>:2152
+        peer_port: 2152        # the DU's F1-U port (fixed in 24.10)
+        socket:
+          - bind_addr: ${POD_IP}
+            ext_addr: ${F1U_SVC_IP}
+      ngu:
+        socket:
+          - bind_addr: ${POD_IP}
+
+    log:
+      filename: stdout
+      all_level: info
+      f1ap_level: debug
+
+    e2:
+      enable_cu_cp_e2: true
+      enable_cu_up_e2: true
+      e2sm_kpm_enabled: true
+      e2sm_rc_enabled: true
+      addr: ${RIC_IP}
+      bind_addr: ${POD_IP}
+      port: 32222              # e2term's NodePort (ric-dep: 32222 + index)
+---
+# Headless: the DU resolves the CU's pod IP (F1-C), the UPF answers NG-U on it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: srsran-cu
+  namespace: team-5g
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: srsran-cu
+  ports:
+    - name: f1c
+      port: 38472
+      protocol: SCTP
+    - name: ngu
+      port: 2152
+      protocol: UDP
+---
+# The CU's F1-U address as the DU sees it: ClusterIP:2152 -> CU pod:2153.
+apiVersion: v1
+kind: Service
+metadata:
+  name: srsran-cu-f1u
+  namespace: team-5g
+spec:
+  selector:
+    app: srsran-cu
+  ports:
+    - name: f1u
+      port: 2152
+      targetPort: 2153
+      protocol: UDP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: srsran-cu
+  namespace: team-5g
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: srsran-cu
+  template:
+    metadata:
+      labels:
+        app: srsran-cu
+        app.kubernetes.io/part-of: ran
+    spec:
+      nodeSelector:
+        xtrust6g-node: penm
+      containers:
+        - name: cu
+          image: srsran-cu:25.10-zmq
+          imagePullPolicy: IfNotPresent
+          command: ["render.sh", "/config/cu.yaml", "/etc/srsran/cu.yaml", "--",
+                    "srscu", "-c", "/etc/srsran/cu.yaml"]
+          env:
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            # render.sh looks each name up; an IP address resolves to itself.
+            - name: RESOLVE
+              value: "AMF_IP=open5gs-amf.team-5g.svc.cluster.local F1U_SVC_IP=srsran-cu-f1u.team-5g.svc.cluster.local RIC_IP=$(HOST_IP)"
+          securityContext:
+            capabilities:
+              add: ["SYS_NICE", "IPC_LOCK"]   # real-time thread priorities
+          resources:
+            # 4Gi: the old testbed's CU was OOM-killed at 2Gi.
+            requests: { cpu: "1", memory: 2Gi }
+            limits: { cpu: "2", memory: 4Gi }
+          volumeMounts:
+            - name: config
+              mountPath: /config/cu.yaml
+              subPath: cu.yaml
+      volumes:
+        - name: config
+          configMap:
+            name: srsran-cu-config

@@ -1,0 +1,52 @@
+# Read-only pod/Service access for the sensor's k8s_api_agent.py in the RIC's
+# namespaces, so PENM can name e2term, e2mgr, submgr, the xApps and so on by
+# pod. Same Role as deploy/k8s/20-penm/sensor-rbac.yaml grants in team-5g
+# (apply that file too: it also creates the ServiceAccount). The namespaces
+# must exist first: ric-dep's bin/install creates them.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: penm-sensor-read
+  namespace: ricplt
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: penm-sensor-read
+  namespace: ricplt
+subjects:
+  - kind: ServiceAccount
+    name: penm-sensor
+    namespace: team-penm
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: penm-sensor-read
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: penm-sensor-read
+  namespace: ricxapp
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: penm-sensor-read
+  namespace: ricxapp
+subjects:
+  - kind: ServiceAccount
+    name: penm-sensor
+    namespace: team-penm
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: penm-sensor-read
