@@ -10,6 +10,7 @@
 #   ./install-oran.sh                # asks for its inputs, then runs unattended
 #   ./install-oran.sh --list         # the steps, and which are done
 #   ./install-oran.sh --from core    # redo "core" and everything after it
+#   ./install-oran.sh --accept-low-hardware   # continue on low CPU/RAM/disk/no AVX without asking
 #
 # It asks at the start for: the VM IP, the repository URL and branch, and the
 # folder to clone into. It then installs the dependencies, clones this
@@ -18,7 +19,13 @@
 # and deploys the core, CU/DU/srsUE, PENM, hw-python and the KPM xApp.
 #
 # Problems:
-#   - Any failed command or failed check STOPS the script with a report: the
+#   - Hardware below the requirements (fewer than 8 vCPUs, under 16 GB RAM,
+#     under 100 GB free on /, no AVX) does not stop it: the shortfalls are
+#     listed and you are asked once whether to continue. The answer is kept
+#     in ~/.oran-install/config; a re-run asks again only if a value is lower
+#     than the one you accepted. --accept-low-hardware continues without
+#     asking. Either way the shortfalls are listed in the final report.
+#   - Any other failed command or failed check STOPS the script with a report: the
 #     step, the command or check, the pods that are not healthy, recent
 #     warning events, and the end of the log.
 #   - The end-to-end checks (NG/F1/E2 setup, srsUE gets an address and pings,
@@ -86,6 +93,7 @@ declare -A STEP_TEXT=(
 
 CURRENT_STEP="preflight"
 KEEPALIVE_PID=""
+ACCEPT_LOW_HW=0
 
 # ---------------------------------------------------------------- output
 say()   { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
@@ -122,7 +130,7 @@ report_failure() {
     echo
     diagnostics
     if [ -s "$PROBLEMS_FILE" ]; then
-        echo "--- end-to-end problems recorded earlier:"
+        echo "--- problems recorded earlier (hardware, end-to-end):"
         cat "$PROBLEMS_FILE"
     fi
     echo
@@ -222,6 +230,7 @@ BRANCH=$(printf %q "$BRANCH")
 REPO_DIR=$(printf %q "$REPO_DIR")
 RICDEP_DIR=$(printf %q "$RICDEP_DIR")
 DU_E2_NODE=$(printf %q "${DU_E2_NODE:-}")
+HW_ACK=$(printf %q "${HW_ACK:-}")
 EOF
 }
 
@@ -232,7 +241,7 @@ ask() {   # ask <var> <question> <default>
 }
 
 ask_inputs() {
-    VM_IP="" REPO_URL="" BRANCH="" REPO_DIR="" RICDEP_DIR="" DU_E2_NODE=""
+    VM_IP="" REPO_URL="" BRANCH="" REPO_DIR="" RICDEP_DIR="" DU_E2_NODE="" HW_ACK=""
     # shellcheck disable=SC1090
     [ -f "$CONFIG_FILE" ] && source "$CONFIG_FILE"
     local detected
@@ -251,24 +260,66 @@ ask_inputs() {
 }
 
 # ---------------------------------------------------------------- preflight
+hw_acknowledged() {   # hw_acknowledged <key> <value>: accepted before at this value or lower?
+    local item
+    for item in ${HW_ACK:-}; do
+        [ "${item%%:*}" = "$1" ] && [ "$2" -ge "${item#*:}" ] && return 0
+    done
+    return 1
+}
+
+check_hardware() {   # below the requirements: list, ask once (or --accept-low-hardware), record
+    local cpus mem_gb disk_gb avx=1 found=() keys=() ask_needed=0 i key value
+    cpus=$(nproc)
+    mem_gb=$(awk '/MemTotal/ {print int($2/1048576)}' /proc/meminfo)
+    disk_gb=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
+    grep -qw avx /proc/cpuinfo || avx=0
+
+    if [ "$cpus" -lt 8 ]; then
+        found+=("$cpus vCPUs; at least 8 are needed (16 recommended): builds and pods will be slow, some may not schedule"); keys+=("cpu:$cpus")
+    elif [ "$cpus" -lt 16 ]; then warn "$cpus vCPUs (16 recommended)"; else ok "$cpus vCPUs"; fi
+    if [ "$mem_gb" -lt 15 ]; then
+        found+=("${mem_gb} GB RAM; at least 16 GB are needed (32 recommended): pods may be evicted or not schedule"); keys+=("ram:$mem_gb")
+    elif [ "$mem_gb" -lt 30 ]; then warn "${mem_gb} GB RAM (32 recommended)"; else ok "${mem_gb} GB RAM"; fi
+    if [ "$disk_gb" -lt 100 ]; then
+        found+=("${disk_gb} GB free on /; at least 100 GB are needed (300 GB disk recommended): the image builds may run out of space"); keys+=("disk:$disk_gb")
+    else ok "${disk_gb} GB free on /"; fi
+    if [ "$avx" = 0 ]; then
+        found+=("the CPU has no AVX: MongoDB and srsRAN will most likely crash (expose AVX/AVX2 to the VM)"); keys+=("avx:0")
+    else ok "AVX available"; fi
+
+    sed -i '/^\[preflight\]/d' "$PROBLEMS_FILE" 2>/dev/null || true
+    [ ${#found[@]} -gt 0 ] || return 0
+
+    printf '\n    \033[33mHardware below the requirements:\033[0m\n'
+    for i in "${!found[@]}"; do
+        key=${keys[$i]%%:*} value=${keys[$i]#*:}
+        hw_acknowledged "$key" "$value" && printf '      - %s (accepted earlier)\n' "${found[$i]}" \
+            || { printf '      - %s\n' "${found[$i]}"; ask_needed=1; }
+    done
+
+    if [ "$ask_needed" = 1 ]; then
+        if [ "$ACCEPT_LOW_HW" = 1 ]; then
+            note "continuing: --accept-low-hardware"
+        else
+            local go
+            read -r -p "    Continue anyway? [y/N]: " go </dev/tty
+            [[ $go =~ ^[Yy]$ ]] || fail "hardware below the requirements (listed above), not accepted. Fix it, or run again and answer y (or use --accept-low-hardware)"
+            HW_ACK="${keys[*]}"
+            save_config
+            note "accepted; a re-run asks again only if a value is lower than now"
+        fi
+    fi
+    for i in "${!found[@]}"; do problem "hardware: ${found[$i]}"; done
+}
+
 preflight() {
     say "Preflight checks"
     [ "$(lsb_release -rs 2>/dev/null)" = "20.04" ] \
         || fail "Ubuntu 20.04 is required (ric-dep supports 16/18/20 only); this is $(lsb_release -ds 2>/dev/null)"
     ok "Ubuntu 20.04"
     [[ $(hostname) != *aux* ]] || fail "the hostname contains \"aux\"; ric-dep treats such hosts as auxiliary"
-    local cpus mem_gb disk_gb
-    cpus=$(nproc)
-    [ "$cpus" -ge 8 ] || fail "$cpus vCPUs; at least 8 are needed (16 recommended)"
-    [ "$cpus" -ge 16 ] && ok "$cpus vCPUs" || warn "$cpus vCPUs (16 recommended)"
-    mem_gb=$(awk '/MemTotal/ {print int($2/1048576)}' /proc/meminfo)
-    [ "$mem_gb" -ge 15 ] || fail "${mem_gb} GB RAM; at least 16 GB are needed (32 recommended)"
-    [ "$mem_gb" -ge 30 ] && ok "${mem_gb} GB RAM" || warn "${mem_gb} GB RAM (32 recommended)"
-    disk_gb=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
-    [ "$disk_gb" -ge 100 ] || fail "${disk_gb} GB free on /; at least 100 GB are needed (300 GB disk recommended)"
-    ok "${disk_gb} GB free on /"
-    grep -qw avx /proc/cpuinfo || fail "the CPU has no AVX (MongoDB and srsRAN need it): expose AVX/AVX2 to the VM"
-    ok "AVX available"
+    check_hardware
     ip -4 -o addr show | grep -qw "$VM_IP" || fail "no interface has $VM_IP: $(ip -4 -br addr)"
     ok "$VM_IP is on this machine"
     local url code
@@ -678,7 +729,7 @@ step_kpm_xapp() {
 final_report() {
     printf '\n\033[1;32m================ Finished ================\033[0m\n'
     if [ -s "$PROBLEMS_FILE" ]; then
-        printf '\033[33mEnd-to-end problems (the rest is deployed):\033[0m\n'
+        printf '\033[33mProblems (hardware below the requirements, end-to-end checks; the rest is deployed):\033[0m\n'
         sed 's/^/  - /' "$PROBLEMS_FILE"
         echo "Rerun a part after fixing it, e.g.: $0 --from e2e_ue"
     else
@@ -713,6 +764,7 @@ main() {
         case "$1" in
             --list) mkdir -p "$STATE_DIR"; list_steps; exit 0 ;;
             --from) from=${2:?--from needs a step name}; shift ;;
+            --accept-low-hardware) ACCEPT_LOW_HW=1 ;;
             -h|--help) usage; exit 0 ;;
             *) echo "unknown option: $1 (--help)" >&2; exit 2 ;;
         esac
