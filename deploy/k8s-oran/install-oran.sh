@@ -14,8 +14,8 @@
 #
 # It asks at the start for: the VM IP, the repository URL and branch, and the
 # folder to clone into. It then installs the dependencies, clones this
-# repository and ric-dep (pinned), installs Kubernetes 1.37 with Docker's
-# containerd (deploy/k8s-oran/00-node/install-kubernetes.sh; ric-dep's own
+# repository and ric-dep (pinned), installs Kubernetes 1.36 with Docker's
+# containerd and Cilium (deploy/k8s-oran/00-node/install-kubernetes.sh; ric-dep's own
 # installer only supports Ubuntu up to 20.04), installs the RIC platform with
 # ric-dep, builds all images (hours), and deploys the core, CU/DU/srsUE, PENM,
 # hw-python and the KPM xApp.
@@ -49,11 +49,11 @@ set -Eeuo pipefail
 
 # ---------------------------------------------------------------- constants
 # Kubernetes and tools (install-kubernetes.sh installs exactly these)
-K8S_VERSION="1.37.4"
+K8S_VERSION="1.36.8"
 DOCKER_VERSION="29.10.2"
 CONTAINERD_VERSION="2.4.3"
 HELM_VERSION="3.14.4"
-FLANNEL_VERSION="v0.28.11"
+CILIUM_VERSION="1.20.5"
 # dms_cli pins Flask 1.1.1 / PyYAML 5.3, which do not install on Python 3.10+
 DMS_PYTHON_IMAGE="python:3.8.20-slim"
 RIC_DEP_URL="https://github.com/o-ran-sc/ric-plt-ric-dep"
@@ -86,7 +86,7 @@ declare -A STEP_TEXT=(
   [packages]="Install base packages (git, curl, jq, gnupg, conntrack, ...)"
   [clone_repo]="Clone this repository"
   [clone_ricdep]="Clone ric-dep at $RIC_DEP_COMMIT"
-  [kubernetes]="Kubernetes $K8S_VERSION, Docker $DOCKER_VERSION, containerd $CONTAINERD_VERSION, Flannel, Helm, storage, node label"
+  [kubernetes]="Kubernetes $K8S_VERSION, Docker $DOCKER_VERSION, containerd $CONTAINERD_VERSION, Cilium $CILIUM_VERSION + Hubble, Helm, storage, node label"
   [namespaces]="Namespaces team-5g and team-penm, placement policy"
   [ric_platform]="RIC platform, M release (ric-dep bin/install)"
   [images]="Build all images and load them into containerd (hours)"
@@ -334,12 +334,12 @@ preflight() {
     ip -4 -o addr show | grep -qw "$VM_IP" || fail "no interface has $VM_IP: $(ip -4 -br addr)"
     ok "$VM_IP is on this machine"
     local url code
-    for url in https://github.com https://pkgs.k8s.io https://download.docker.com https://nexus3.o-ran-sc.org:10002/v2/ \
+    for url in https://github.com https://pkgs.k8s.io https://download.docker.com https://quay.io/v2/ https://nexus3.o-ran-sc.org:10002/v2/ \
                https://nexus3.o-ran-sc.org:10004/v2/ https://registry-1.docker.io/v2/ https://get.helm.sh; do
         code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "$url" || true)
         [ "$code" != "000" ] || fail "cannot reach $url (internet access or DNS)"
     done
-    ok "internet: GitHub, pkgs.k8s.io, download.docker.com, O-RAN SC registries, Docker Hub, get.helm.sh"
+    ok "internet: GitHub, pkgs.k8s.io, download.docker.com, quay.io, O-RAN SC registries, Docker Hub, get.helm.sh"
 }
 
 # ---------------------------------------------------------------- steps
@@ -387,7 +387,7 @@ step_clone_ricdep() {
 step_kubernetes() {
     note "running deploy/k8s-oran/00-node/install-kubernetes.sh (Kubernetes $K8S_VERSION, Docker $DOCKER_VERSION, containerd $CONTAINERD_VERSION)"
     VM_IP="$VM_IP" K8S_VERSION="$K8S_VERSION" DOCKER_VERSION="$DOCKER_VERSION" \
-        CONTAINERD_VERSION="$CONTAINERD_VERSION" HELM_VERSION="$HELM_VERSION" FLANNEL_VERSION="$FLANNEL_VERSION" \
+        CONTAINERD_VERSION="$CONTAINERD_VERSION" HELM_VERSION="$HELM_VERSION" CILIUM_VERSION="$CILIUM_VERSION" \
         bash "$REPO_DIR/deploy/k8s-oran/00-node/install-kubernetes.sh" \
         || fail "install-kubernetes.sh failed (its last lines are above)"
     retry 300 10 bash -c "kubectl get nodes --no-headers | grep -qw Ready" \
@@ -401,8 +401,14 @@ $(kubectl get nodes 2>&1)"
     sudo docker version --format '{{.Server.Version}}' | grep -qx "$DOCKER_VERSION" \
         || fail "Docker is $(sudo docker version --format '{{.Server.Version}}' 2>&1), expected $DOCKER_VERSION"
     sudo grep -q 'SystemdCgroup = true' /etc/containerd/config.toml || fail "containerd SystemdCgroup is not true"
-    kubectl -n kube-flannel get ds kube-flannel-ds -o jsonpath='{.spec.template.spec.containers[0].image}' \
-        | grep -q ":$FLANNEL_VERSION\$" || fail "Flannel is not $FLANNEL_VERSION"
+    kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}' \
+        | grep -q ":v$CILIUM_VERSION@\|:v$CILIUM_VERSION\$" || fail "Cilium is not $CILIUM_VERSION: $(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}' 2>&1)"
+    cilium status --wait --wait-duration 5m >/dev/null 2>&1 || fail "cilium status is not OK:
+$(cilium status 2>&1 | tail -30)"
+    cilium config view 2>/dev/null | grep -Eq '^enable-sctp[[:space:]]+true' || fail "SCTP is not enabled in Cilium (enable-sctp)"
+    kubectl -n kube-system rollout status deploy/hubble-relay --timeout=300s >/dev/null 2>&1 \
+        || fail "Hubble Relay is not running:
+$(kubectl -n kube-system get pods -l k8s-app=hubble-relay 2>&1)"
     sudo helm version --short | grep -q "^v${HELM_VERSION}" || fail "Helm $HELM_VERSION not installed: $(sudo helm version --short 2>&1)"
     kubectl get storageclass local-path -o jsonpath='{.metadata.annotations.storageclass\.kubernetes\.io/is-default-class}' \
         | grep -qx true || fail "local-path is not the default StorageClass"
@@ -416,7 +422,7 @@ $(kubectl get nodes 2>&1)"
     after=$(restart_total)
     [ "$after" -le "$before" ] || fail "kube-system containers restarted $((after - before)) times in 3 min:
 $(kubectl get pods -n kube-system 2>&1)"
-    ok "node Ready: kubelet $v, $c, Docker $DOCKER_VERSION, Flannel $FLANNEL_VERSION, Helm $HELM_VERSION, default StorageClass, label, kube-system stable"
+    ok "node Ready: kubelet $v, $c, Docker $DOCKER_VERSION, Cilium $CILIUM_VERSION (SCTP, Hubble Relay), Helm $HELM_VERSION, default StorageClass, label, kube-system stable"
 }
 
 restart_total() {

@@ -2,7 +2,7 @@
 #
 # Installs the single-node Kubernetes cluster for the O-RAN testbed on
 # Ubuntu 22.04 or 24.04. Replaces ric-dep's bin/install_k8s_and_helm.sh,
-# which only supports Ubuntu up to 20.04 and Kubernetes 1.28.
+# which only supports Ubuntu up to 20.04 and Kubernetes 1.28 with Flannel.
 #
 # Run as your normal user (it calls sudo itself):
 #
@@ -16,18 +16,21 @@
 #   4. kubeadm, kubelet, kubectl from pkgs.k8s.io (pinned, held)
 #   5. kubeadm init (kubeadm-config.yaml next to this script), kubectl for
 #      root and for you, control-plane taint removed (one node)
-#   6. Flannel, Helm, local-path-provisioner (default StorageClass) and the
-#      node label xtrust6g-node=penm
+#   6. Cilium with SCTP and Hubble Relay (kube-proxy stays; set up as on the
+#      B210 testbed), the cilium and hubble CLIs, Helm, local-path-provisioner
+#      (default StorageClass) and the node label xtrust6g-node=penm
 set -euo pipefail
 
 VM_IP="${VM_IP:?set VM_IP to the VM static IP}"
-K8S_VERSION="${K8S_VERSION:-1.37.4}"
+K8S_VERSION="${K8S_VERSION:-1.36.8}"
 K8S_PKG="${K8S_VERSION}-1.1"
 DOCKER_VERSION="${DOCKER_VERSION:-29.10.2}"
 CONTAINERD_VERSION="${CONTAINERD_VERSION:-2.4.3}"
 BUILDX_VERSION="${BUILDX_VERSION:-0.39.1}"
 HELM_VERSION="${HELM_VERSION:-3.14.4}"
-FLANNEL_VERSION="${FLANNEL_VERSION:-v0.28.11}"
+CILIUM_VERSION="${CILIUM_VERSION:-1.20.5}"
+CILIUM_CLI_VERSION="${CILIUM_CLI_VERSION:-v0.20.3}"
+HUBBLE_CLI_VERSION="${HUBBLE_CLI_VERSION:-v1.20.5}"
 LOCAL_PATH_VERSION="${LOCAL_PATH_VERSION:-v0.0.30}"
 NODE_LABEL_VALUE="${NODE_LABEL_VALUE:-penm}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -149,9 +152,35 @@ for _ in $(seq 100); do kubectl get nodes >/dev/null 2>&1 && break; sleep 3; don
 kubectl get nodes >/dev/null || die "the API server did not answer 5 min after kubeadm init"
 kubectl taint nodes --all node-role.kubernetes.io/control-plane:NoSchedule- 2>/dev/null || true
 
-echo "[6/9] Flannel ${FLANNEL_VERSION}"
-kubectl apply -f "https://github.com/flannel-io/flannel/releases/download/${FLANNEL_VERSION}/kube-flannel.yml"
-kubectl -n kube-flannel rollout status daemonset/kube-flannel-ds --timeout=300s
+echo "[6/9] Cilium ${CILIUM_VERSION} with SCTP and Hubble Relay"
+# github_cli <repo> <binary> <version>: checksum-checked release binary to /usr/local/bin
+github_cli() {
+    local repo=$1 bin=$2 version=$3 tmp
+    if "$bin" version 2>/dev/null | grep -q -- "${version#v}"; then return 0; fi
+    tmp=$(mktemp -d)
+    curl -fsSL -o "$tmp/$bin.tgz" "https://github.com/cilium/$repo/releases/download/$version/$bin-linux-amd64.tar.gz"
+    expected=$(curl -fsSL "https://github.com/cilium/$repo/releases/download/$version/$bin-linux-amd64.tar.gz.sha256sum" | awk '{print $1}')
+    echo "${expected}  $tmp/$bin.tgz" | sha256sum -c - >/dev/null || die "$bin $version download checksum mismatch"
+    sudo tar -xzf "$tmp/$bin.tgz" -C /usr/local/bin "$bin"
+    rm -rf "$tmp"
+}
+github_cli cilium-cli cilium "$CILIUM_CLI_VERSION"
+github_cli hubble hubble "$HUBBLE_CLI_VERSION"
+# ipam.mode=kubernetes uses kubeadm's podSubnet (10.244.0.0/16); Cilium's own
+# default pool 10.0.0.0/8 would overlap the lab network and the UE pool.
+# kube-proxy stays: Cilium's SCTP support cannot rewrite ports, and E2 comes
+# in on NodePort 32222 -> e2term 36422, so kube-proxy does the Service NAT.
+# Hubble + Relay: PENM's sensor reads flows to learn which pod owns each IP.
+# L7 visibility stays off: it would send SBI traffic through Envoy.
+if ! kubectl -n kube-system get daemonset cilium >/dev/null 2>&1; then
+    cilium install --version "${CILIUM_VERSION}" \
+        --set ipam.mode=kubernetes \
+        --set kubeProxyReplacement=false \
+        --set sctp.enabled=true \
+        --set hubble.enabled=true \
+        --set hubble.relay.enabled=true
+fi
+cilium status --wait --wait-duration 10m
 kubectl wait --for=condition=Ready node --all --timeout=300s
 
 echo "[7/9] Helm ${HELM_VERSION}"
@@ -178,5 +207,6 @@ echo "Installed:"
 echo "  $(kubectl version 2>/dev/null | grep -i server)"
 echo "  containerd $(containerd --version | awk '{print $3}'), Docker $(sudo docker version --format '{{.Server.Version}}')"
 echo "  Helm $(helm version --short)"
+echo "  $(cilium version 2>/dev/null | grep -i 'running' | head -1)"
 kubectl get nodes -L xtrust6g-node
 kubectl get storageclass

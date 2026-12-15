@@ -2,7 +2,7 @@
 # install-kubernetes.sh replaces __VM_IP__ and __K8S_VERSION__ and runs
 #   sudo kubeadm init --config <the result>
 #
-#   - podSubnet 10.244.0.0/16: Flannel's default; it must not overlap the lab
+#   - podSubnet 10.244.0.0/16: Cilium takes it (ipam.mode=kubernetes); it must not overlap the lab
 #     network or the UE pool 10.45.0.0/16
 #   - cgroupDriver systemd, the same as containerd's SystemdCgroup = true
 apiVersion: kubeadm.k8s.io/v1beta4

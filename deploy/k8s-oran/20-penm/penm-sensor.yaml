@@ -1,13 +1,11 @@
-# PENM capture sensor for the O-RAN testbed (Flannel, no Hubble). Applied
-# INSTEAD of deploy/k8s/20-penm/sensor.yaml; everything else in that folder
-# is used as it is. Differences from that file:
-#   - HUBBLE_ENABLED=false: Hubble needs Cilium, and this cluster runs Flannel.
-#   - K8S_NAMESPACES=team-5g,ricplt,ricxapp (Roles: sensor-rbac-ric.yaml),
-#     so pod identities come from the Kubernetes API (k8s_api_agent.py).
-#   - EXCLUDE_PORTS without Cilium's 4240/4244/4245.
-# Unchanged: interface "any" (on Flannel each pod-to-pod packet shows on both
-# pods' veth links, as it did on Cilium's lxc links), RIC traffic is captured
-# in full (E2AP, RMR, SDL, REST).
+# PENM capture sensor for the O-RAN testbed. Applied INSTEAD of
+# deploy/k8s/20-penm/sensor.yaml; everything else in that folder is used as it
+# is. The one difference from that file:
+#   - K8S_NAMESPACES=team-5g,ricplt,ricxapp (Roles: sensor-rbac-ric.yaml), so
+#     k8s_api_agent.py also names the RIC pods. Hubble (Cilium) runs next to it,
+#     as on the B210 testbed.
+# Unchanged: interface "any", RIC traffic is captured in full (E2AP, RMR, SDL,
+# REST).
 #
 # hostNetwork puts it in the node's network namespace. Its ports open on the
 # VM itself:
@@ -77,9 +75,10 @@ spec:
             - name: EXCLUDE_DNS
               value: penm-capture-exclude.team-penm.svc.cluster.local
             # Kubernetes control plane (6443, 2379-2380, 10250, 10257, 10259),
-            # SSH (22) and PENM's own NodePorts and sensor ports.
+            # Cilium health and Hubble (4240, 4244, 4245), SSH (22) and PENM's
+            # own NodePorts and sensor ports.
             - name: EXCLUDE_PORTS
-              value: "6443 2379 2380 10250 10257 10259 22 30080 30555 5005 5002"
+              value: "6443 2379 2380 10250 10257 10259 4240 4244 4245 22 30080 30555 5005 5002"
             - name: RETENTION_MINUTES
               value: "1440"
             - name: RING_SECONDS
@@ -87,7 +86,9 @@ spec:
             - name: ENABLE_PUBLISHER
               value: "true"
             - name: HUBBLE_ENABLED
-              value: "false"
+              value: "true"
+            - name: HUBBLE_SERVER
+              value: hubble-relay.kube-system.svc.cluster.local:80
             - name: K8S_API_ENABLED
               value: "true"
             - name: K8S_NAMESPACES
