@@ -48,6 +48,26 @@ CONTAINERD_PKG="${CONTAINERD_VERSION}-1~ubuntu.${VERSION_ID}~${CODENAME}"
 BUILDX_PKG="${BUILDX_VERSION}-1~ubuntu.${VERSION_ID}~${CODENAME}"
 K8S_MINOR="${K8S_VERSION%.*}"
 
+# A leftover cluster from an earlier attempt with another Kubernetes version
+# or another network plugin cannot be reused; checked before anything changes.
+RESET_HELP="To start the cluster over (deletes it; nothing else on the VM):
+    sudo kubeadm reset -f
+    sudo rm -rf /etc/cni/net.d /var/lib/cni /run/flannel /root/.kube ~/.kube
+    sudo ip link delete cni0 2>/dev/null; sudo ip link delete flannel.1 2>/dev/null
+    sudo iptables -F && sudo iptables -t nat -F && sudo iptables -t mangle -F && sudo iptables -X
+    sudo systemctl restart containerd
+then run this again."
+if sudo test -f /etc/kubernetes/manifests/kube-apiserver.yaml; then
+    existing=$(sudo grep -oE 'kube-apiserver:v[0-9.]+' /etc/kubernetes/manifests/kube-apiserver.yaml | head -1)
+    existing=${existing#kube-apiserver:v}
+    [ "$existing" = "$K8S_VERSION" ] || die "a cluster from an earlier attempt runs Kubernetes ${existing:-unknown}, not ${K8S_VERSION}.
+$RESET_HELP"
+fi
+others=$(sudo find /etc/cni/net.d -maxdepth 1 -type f \( -name '*.conf' -o -name '*.conflist' \) \
+         ! -name '*cilium*' 2>/dev/null || true)
+[ -z "$others" ] || die "network plugin configuration from an earlier attempt (not Cilium): ${others//$'\n'/, }.
+$RESET_HELP"
+
 echo "[1/9] Kernel modules, sysctls, swap"
 printf 'overlay\nbr_netfilter\nsctp\ntun\n' | sudo tee /etc/modules-load.d/penm-testbed.conf >/dev/null
 for m in overlay br_netfilter tun; do sudo modprobe "$m"; done

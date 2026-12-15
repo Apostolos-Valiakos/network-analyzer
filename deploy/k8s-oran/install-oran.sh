@@ -101,6 +101,8 @@ declare -A STEP_TEXT=(
 )
 
 CURRENT_STEP="preflight"
+STEP_LOG_START=0      # log line where the current step's output begins
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
 KEEPALIVE_PID=""
 ACCEPT_LOW_HW=0
 
@@ -133,10 +135,19 @@ diagnostics() {
 report_failure() {
     trap - ERR
     set +e
+    local step_tail=""
+    if [ -f "${LOG:-}" ]; then
+        sleep 1   # let tee write the step's last lines first
+        step_tail=$(tail -n "+$((STEP_LOG_START + 1))" "$LOG" | sed 's/\x1b\[[0-9;]*m//g' | tail -30)
+    fi
     printf '\n\033[1;31m================ STOPPED in step "%s" ================\033[0m\n' "$CURRENT_STEP"
     echo "Step:    ${STEP_TEXT[$CURRENT_STEP]:-$CURRENT_STEP}"
     echo "Problem: $1"
     echo
+    if [ -n "$step_tail" ]; then
+        echo "--- last lines of this step's output:"
+        echo "$step_tail"
+    fi
     diagnostics
     if [ -s "$PROBLEMS_FILE" ]; then
         echo "--- problems recorded earlier (hardware, end-to-end):"
@@ -166,6 +177,37 @@ cleanup() {
 }
 
 # ---------------------------------------------------------------- helpers
+# Fast-forward an existing clone to origin/$BRANCH. Local edits (such as the
+# VM address in settings.yaml) are kept; if the pull cannot keep them, stop.
+update_clone() {
+    local before after
+    before=$(git -C "$REPO_DIR" rev-parse --short HEAD)
+    git -C "$REPO_DIR" fetch -q origin "$BRANCH" || fail "git fetch of $BRANCH in $REPO_DIR failed"
+    if ! git -C "$REPO_DIR" merge -q --ff-only "origin/$BRANCH"; then
+        fail "$REPO_DIR cannot be fast-forwarded to origin/$BRANCH (local changes or local commits in the way):
+$(git -C "$REPO_DIR" status --short | head -20)
+Keep your edits with: git -C $REPO_DIR stash && git -C $REPO_DIR pull --ff-only && git -C $REPO_DIR stash pop
+or start over with:   rm -rf $REPO_DIR"
+    fi
+    after=$(git -C "$REPO_DIR" rev-parse --short HEAD)
+    if [ "$before" = "$after" ]; then
+        note "clone $REPO_DIR is up to date ($after)"
+    else
+        note "clone $REPO_DIR updated $before -> $after"
+    fi
+}
+
+# The script you run must be the clone's copy: it passes versions to, and
+# expects the behaviour of, the scripts in the clone.
+check_same_installer() {
+    local theirs="$REPO_DIR/deploy/k8s-oran/install-oran.sh"
+    [ -f "$theirs" ] || return 0
+    [ "$SELF" = "$(readlink -f "$theirs")" ] && return 0
+    cmp -s <(tr -d '\r' < "$SELF") <(tr -d '\r' < "$theirs") || fail "this install-oran.sh ($SELF) differs from the one in the clone ($theirs).
+Run the clone's copy instead:  $theirs
+(or copy it over this one: cp $theirs $SELF)"
+}
+
 retry() {   # retry <seconds> <interval> <cmd...>: true once cmd succeeds
     local timeout=$1 interval=$2; shift 2
     local end=$((SECONDS + timeout))
@@ -357,7 +399,7 @@ step_clone_repo() {
         [ "$remote" = "$REPO_URL" ] || fail "$REPO_DIR is a clone of $remote, not $REPO_URL"
         [ "$(git -C "$REPO_DIR" rev-parse --abbrev-ref HEAD)" = "$BRANCH" ] \
             || fail "$REPO_DIR is on branch $(git -C "$REPO_DIR" rev-parse --abbrev-ref HEAD), not $BRANCH"
-        note "using the existing clone in $REPO_DIR (not pulled)"
+        update_clone
     else
         [ ! -e "$REPO_DIR" ] || fail "$REPO_DIR exists and is not a git clone"
         git clone -b "$BRANCH" "$REPO_URL" "$REPO_DIR"
@@ -373,6 +415,7 @@ step_clone_repo() {
     chmod +x "$REPO_DIR"/deploy/k8s/scripts/*.sh "$REPO_DIR"/deploy/k8s/images/common/render.sh \
              "$REPO_DIR"/deploy/k8s/images/sensor/entrypoint.sh \
              "$REPO_DIR"/deploy/k8s-oran/00-node/*.sh "$REPO_DIR"/deploy/k8s-oran/scripts/*.sh
+    check_same_installer
     ok "repository at $(git -C "$REPO_DIR" log -1 --format='%h %s')"
 }
 
@@ -385,6 +428,10 @@ step_clone_ricdep() {
 }
 
 step_kubernetes() {
+    local ks="$REPO_DIR/deploy/k8s-oran/00-node/install-kubernetes.sh" want
+    for want in "K8S_VERSION:-$K8S_VERSION" "CILIUM_VERSION:-$CILIUM_VERSION" "CONTAINERD_VERSION:-$CONTAINERD_VERSION"; do
+        grep -qF "\${$want}" "$ks" || fail "$ks does not match this install-oran.sh (expected default \${$want}); update the clone: git -C $REPO_DIR pull --ff-only"
+    done
     note "running deploy/k8s-oran/00-node/install-kubernetes.sh (Kubernetes $K8S_VERSION, Docker $DOCKER_VERSION, containerd $CONTAINERD_VERSION)"
     VM_IP="$VM_IP" K8S_VERSION="$K8S_VERSION" DOCKER_VERSION="$DOCKER_VERSION" \
         CONTAINERD_VERSION="$CONTAINERD_VERSION" HELM_VERSION="$HELM_VERSION" CILIUM_VERSION="$CILIUM_VERSION" \
@@ -829,6 +876,12 @@ main() {
     echo "install-oran.sh started $(date -Is); VM_IP=$VM_IP REPO=$REPO_URL@$BRANCH"
 
     preflight
+    if is_done clone_repo && [ -d "$REPO_DIR/.git" ]; then
+        CURRENT_STEP=clone_repo
+        say "clone_repo: update the existing clone"
+        update_clone
+        check_same_installer
+    fi
     local s
     for s in "${STEPS[@]}"; do
         if is_done "$s"; then
@@ -838,6 +891,7 @@ main() {
         CURRENT_STEP=$s
         [ -f "$PROBLEMS_FILE" ] && sed -i "/^\[$s\]/d" "$PROBLEMS_FILE"
         say "$s: ${STEP_TEXT[$s]}"
+        STEP_LOG_START=$(wc -l < "$LOG")
         "step_$s"
         mark_done "$s"
     done
