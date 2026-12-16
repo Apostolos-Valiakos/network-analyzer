@@ -111,16 +111,23 @@
 
 <h2 id="monitoring">6. Continuous Monitoring</h2>
 <p>A dashboard of the network the sensor watches, from flow records (Zeek) stored by the backend.</p>
+<h3 id="mon-capture">Packet capture</h3>
+<p>The sensor usually records traffic only on request, because full captures grow very large. The <em>Packet Capture</em> panel shows whether a capture is running (<em>capturing</em>, <em>idle</em>, or <em>continuous</em> when the sensor is set to record all the time). Statistics, flow logs and live analysis below only get new data while a capture runs.</p>
+<ol class="steps">
+  <li>Admins: enter a <em>Name</em> (optional) and a <em>Duration</em> in minutes, then <em>Start capture</em>. The panel shows the time it ends and its size; it stops by itself at the end time or at the size limit (shown next to the button), or with <em>Stop</em>. Only one capture runs at a time.</li>
+  <li>Every user: the list shows the stored captures with their size and why they ended. <em>Download</em> saves one as a <code>.pcap</code>; <em>Analyze</em> opens it on the Analyze page, where the server copies it from the sensor and runs the full analysis (stored in History). Large captures take several minutes.</li>
+</ol>
+<p>Finished captures are deleted by the sensor after a while (usually 24 hours; the panel says how long), so download or analyse what you want to keep.</p>
 <h3 id="mon-data">Statistics and downloads</h3>
 <ul>
   <li><strong>Timeframe:</strong> set <em>Start Time</em> and <em>End Time</em> and press <em>Apply</em>, or turn on <em>Live Mode</em> to add new flows as they arrive.</li>
   <li><strong>Cards and charts:</strong> total packets and flow records; traffic trend over time, protocol distribution, top talkers, connection states and the conversation topology (refreshed every minute).</li>
   <li><strong>Network Flow Logs:</strong> every flow in the timeframe; <em>Search IP or Protocol</em> filters it.</li>
-  <li><strong>Pcap downloads:</strong> <em>Headers Only</em> downloads the timeframe's traffic with headers only (no payloads); <em>Full Payload</em> downloads the sensor's most recent capture file with payloads. Capture history is limited (usually 6–24 hours).</li>
+  <li><strong>Pcap downloads:</strong> <em>Headers Only</em> downloads the timeframe's traffic with headers only (no payloads); <em>Full Payload</em> downloads the sensor's most recent capture file with payloads. Both only have traffic from times when a capture ran.</li>
   <li><strong>Export:</strong> <em>CSV</em> or <em>JSON</em> exports the timeframe's flows; <em>Limit</em> caps the number of rows (blank = all).</li>
 </ul>
 <h3 id="mon-live">Live analysis</h3>
-<p>Every minute (by default) the server takes a snapshot of the sensor's latest traffic and assigns roles to every device in it. <em>Run Analysis on Latest Slice</em> analyses the newest snapshot and shows the <em>Identified Roles</em>. Devices that match no known role are reported to the XTRUST-6G alert feed. If it says no snapshot is available yet, wait a few minutes or ask your administrator to check the sensor.</p>
+<p>While a capture runs, every minute (by default) the server takes a snapshot of the sensor's latest traffic and assigns roles to every device in it. <em>Run Analysis on Latest Slice</em> analyses the newest snapshot and shows the <em>Identified Roles</em>. Devices that match no known role are reported to the XTRUST-6G alert feed. If it says no snapshot is available yet, wait a few minutes or ask your administrator to check the sensor.</p>
 <h3 id="mon-scan">Nmap scans</h3>
 <p>Scans devices from the sensor, to see their open ports and services:</p>
 <ol class="steps">

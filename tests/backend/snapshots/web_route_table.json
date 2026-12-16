@@ -237,6 +237,62 @@
         "POST": 401
       }
     },
+    "/v1/captures": {
+      "methods": [
+        "GET"
+      ],
+      "rate_limits": [],
+      "without_login": {
+        "GET": 401
+      }
+    },
+    "/v1/captures/<capture_id>/analyze": {
+      "methods": [
+        "POST"
+      ],
+      "rate_limits": [
+        "5 per 1 minute"
+      ],
+      "without_login": {
+        "POST": 401
+      }
+    },
+    "/v1/captures/<capture_id>/download": {
+      "methods": [
+        "GET"
+      ],
+      "rate_limits": [],
+      "without_login": {
+        "GET": 401
+      }
+    },
+    "/v1/captures/start": {
+      "methods": [
+        "POST"
+      ],
+      "rate_limits": [],
+      "without_login": {
+        "POST": 401
+      }
+    },
+    "/v1/captures/status": {
+      "methods": [
+        "GET"
+      ],
+      "rate_limits": [],
+      "without_login": {
+        "GET": 401
+      }
+    },
+    "/v1/captures/stop": {
+      "methods": [
+        "POST"
+      ],
+      "rate_limits": [],
+      "without_login": {
+        "POST": 401
+      }
+    },
     "/v1/history/cluster/<int:cluster_id>": {
       "methods": [
         "DELETE"

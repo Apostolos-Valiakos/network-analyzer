@@ -34,6 +34,10 @@
         <v-icon left>mdi-play-circle-outline</v-icon>
         Analyse
       </v-btn>
+      <v-alert v-if="captureId" type="info" dense text class="mt-4 mb-0">
+        Copying capture {{ captureId }} from the sensor and analysing it. Large
+        captures take several minutes.
+      </v-alert>
     </v-card>
 
     <v-alert
@@ -256,6 +260,7 @@ export default {
   data() {
     return {
       file: null,
+      captureId: null,
       loading: false,
       error: null,
       savingJson: false,
@@ -336,7 +341,9 @@ export default {
   },
 
   mounted() {
-    this.loadCachedResults();
+    const capture = this.$route && this.$route.query.capture;
+    if (capture) this.runCaptureAnalysis(String(capture));
+    else this.loadCachedResults();
   },
 
   methods: {
@@ -403,24 +410,51 @@ export default {
           { method: "POST", body: form },
           "Analysis failed"
         );
-        this.filename = data.filename;
-        this.originalName = this.file.name;
-        this.analysis = data.analysis;
-        this.response = data;
-        this.loadedFromCache = false;
-        this.ipProtocols = {};
-        this.suggested = {};
-        this.clusters = [];
-        this.scanJob = null;
-        this.saveCache();
-        // The rest loads in the background; each section shows its own state.
-        this.loadProtocols();
-        this.loadClustering();
+        this.applyAnalysis(data, this.file.name);
       } catch (err) {
         this.error = `Analysis failed: ${err.message}`;
       } finally {
         this.loading = false;
       }
+    },
+
+    // A sensor capture (Continuous Monitoring → Analyze): the backend copies
+    // it from the sensor and analyses it like an upload.
+    async runCaptureAnalysis(captureId) {
+      this.loading = true;
+      this.error = null;
+      this.captureId = captureId;
+      try {
+        const data = await this.$api.json(
+          `/v1/captures/${encodeURIComponent(captureId)}/analyze`,
+          { method: "POST" },
+          "Analysis failed"
+        );
+        this.applyAnalysis(data, data.original_filename || `capture ${captureId}`);
+      } catch (err) {
+        this.error = `Analysis of capture ${captureId} failed: ${err.message}`;
+      } finally {
+        this.loading = false;
+        this.captureId = null;
+        // Reloading the page must not analyse (and store) the capture again.
+        if (this.$route.query.capture) this.$router.replace({ query: {} });
+      }
+    },
+
+    applyAnalysis(data, originalName) {
+      this.filename = data.filename;
+      this.originalName = originalName;
+      this.analysis = data.analysis;
+      this.response = data;
+      this.loadedFromCache = false;
+      this.ipProtocols = {};
+      this.suggested = {};
+      this.clusters = [];
+      this.scanJob = null;
+      this.saveCache();
+      // The rest loads in the background; each section shows its own state.
+      this.loadProtocols();
+      this.loadClustering();
     },
 
     async loadProtocols() {

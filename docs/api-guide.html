@@ -16,6 +16,7 @@
   <a href="#scripts">4. From scripts</a>
   <a href="#endpoints">5. Endpoints</a>
   <a class="sub" href="#ep-monitoring">Monitoring</a>
+  <a class="sub" href="#ep-captures">Captures</a>
   <a class="sub" href="#ep-scan">Nmap scans</a>
   <a class="sub" href="#ep-analysis">Captures and analysis</a>
   <a class="sub" href="#ep-other">History, users, internal</a>
@@ -81,10 +82,27 @@ flows = requests.get(f"{BASE}/v1/network/statistics", headers=headers, timeout=3
   <tr><td><code>GET /v1/network/pcap/headers</code></td><td>The traffic in a time window, packet headers only</td><td><code>start_time</code>, <code>end_time</code> (required)</td></tr>
   <tr><td><code>POST /v1/analyze_live</code></td><td>Role analysis, <code>signalling</code>, <code>applications</code> and <code>findings</code> reports of the latest live snapshot (5 per minute)</td><td>—</td></tr>
 </table>
-<p>Captures are only kept for a limited time on the sensor (typically 6–24 hours). Example, the last 10 minutes:</p>
+<p>These cover only times when a capture ran (see <a href="#ep-captures">On-demand captures</a>), and captures are kept for a limited time on the sensor (typically 24 hours). Example, the last 10 minutes:</p>
 <pre><code>END=$(date +%s); START=$((END - 600))
 curl -s -H "Authorization: Bearer $TOKEN" -o last10min.pcap \
      "http://&lt;server-ip&gt;:5555/v1/network/pcap/headers?start_time=$START&amp;end_time=$END"</code></pre>
+
+<h3 id="ep-captures">On-demand captures</h3>
+<p>The sensor stores packets and flows only while a capture runs (unless it is set to <code>continuous</code>). Starting and stopping needs an admin token; the rest any login.</p>
+<table>
+  <tr><th>Endpoint</th><th>Notes</th></tr>
+  <tr><td><code>GET /v1/captures/status</code></td><td><code>mode</code> (<code>on-demand</code> or <code>continuous</code>), <code>capturing</code>, <code>current</code> (the running capture or <code>null</code>), <code>limits</code> (<code>default_seconds</code>, <code>max_seconds</code>, <code>max_bytes</code>, <code>retention_seconds</code>)</td></tr>
+  <tr><td><code>POST /v1/captures/start</code></td><td>Admin. Body (all optional): <code>"name"</code> (up to 80 characters), <code>"duration_minutes"</code> (default and maximum from <code>limits</code>). 201 with the capture; 409 while one runs or in continuous mode</td></tr>
+  <tr><td><code>POST /v1/captures/stop</code></td><td>Admin. Stops the running capture; 409 if none runs</td></tr>
+  <tr><td><code>GET /v1/captures</code></td><td><code>captures</code>, newest first: <code>id</code>, <code>name</code>, <code>status</code> (<code>running</code>, <code>finished</code>, <code>failed</code>), <code>started</code>, <code>ends_at</code>, <code>stopped_at</code>, <code>stop_reason</code>, <code>size_bytes</code>, <code>files</code></td></tr>
+  <tr><td><code>GET /v1/captures/&lt;id&gt;/download</code></td><td>The capture as one <code>.pcap</code> (parts merged; a running capture up to its last complete packet)</td></tr>
+  <tr><td><code>POST /v1/captures/&lt;id&gt;/analyze</code></td><td>Copies the capture to the server and answers as <code>/automated-analysis</code> does; stored in History with source <code>capture</code>. 5 per minute</td></tr>
+</table>
+<p>Errors: 503 sensor unreachable, 504 sensor timeout, 502 sensor error (or a sensor too old for captures); the sensor's 400/404/409 pass through with its message.</p>
+<pre><code>curl -s -X POST http://&lt;server-ip&gt;:5555/v1/captures/start -H "Authorization: Bearer $TOKEN" \
+     -H "Content-Type: application/json" -d '{"name": "attach test", "duration_minutes": 15}'
+curl -s -H "Authorization: Bearer $TOKEN" http://&lt;server-ip&gt;:5555/v1/captures
+curl -s -H "Authorization: Bearer $TOKEN" -o capture.pcap http://&lt;server-ip&gt;:5555/v1/captures/&lt;id&gt;/download</code></pre>
 
 <h3 id="ep-scan">Nmap scans</h3>
 <table>

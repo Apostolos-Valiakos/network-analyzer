@@ -1,0 +1,52 @@
+tags:
+  - Capture
+summary: Start a Capture (admin)
+description: >
+  Starts packet capture (dumpcap) and flow logging (Zeek) on the sensor. One
+  capture at a time. It stops by itself after duration_minutes (default and
+  maximum set on the sensor: CAPTURE_DEFAULT_MINUTES 10, CAPTURE_MAX_MINUTES
+  1440) or when its files reach CAPTURE_MAX_BYTES (2 GiB), whichever comes
+  first; POST /v1/captures/stop ends it earlier. Admins only.
+consumes:
+  - application/json
+produces:
+  - application/json
+security:
+  - Bearer: []
+parameters:
+  - name: body
+    in: body
+    required: false
+    schema:
+      type: object
+      properties:
+        name: {type: string, example: "gNB attach test", description: "Label shown in the list (at most 80 characters); default Capture <date time>."}
+        duration_minutes: {type: number, example: 10, description: "At least 1, at most the sensor's maximum."}
+responses:
+  201:
+    description: The capture started.
+    schema:
+      type: object
+      properties:
+        id: {type: string, example: "20261216-101500"}
+        name: {type: string}
+        status: {type: string, example: running}
+        started: {type: number, description: Unix epoch seconds}
+        ends_at: {type: number, description: Unix epoch seconds}
+        max_bytes: {type: integer}
+        size_bytes: {type: integer}
+        files: {type: integer}
+  400:
+    description: Bad name or duration.
+  401:
+    description: Missing or invalid login token.
+  403:
+    description: The caller is not an admin.
+  409:
+    description: A capture is already running, or the sensor captures continuously.
+  500:
+    description: The sensor could not start dumpcap or Zeek.
+  503:
+    description: Sensor is unreachable.
+  504:
+    description: Sensor request timed out.

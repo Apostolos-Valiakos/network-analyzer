@@ -120,12 +120,13 @@ docker compose logs -f backend      <span class="c"># wait for "Booting worker" 
 <p>One container, <code>penm_sensor</code>, built from <code>deploy/k8s/images/sensor/Dockerfile</code>, runs everything the sensor needs:</p>
 <table>
   <tr><th>Process</th><th>Purpose</th><th>Port</th></tr>
-  <tr><td><code>dumpcap</code></td><td>Ring buffer of capture files (one per <code>SENSOR_RING_SECONDS</code>)</td><td>—</td></tr>
-  <tr><td>Zeek + <code>zeek_agent.py</code></td><td>Flow records, posted to the backend's <code>/v1/ingest/zeek</code></td><td>—</td></tr>
-  <tr><td><code>pcap_server.py</code></td><td>Pcap slices and Nmap scans for the backend (token-protected)</td><td>5005</td></tr>
+  <tr><td><code>dumpcap</code></td><td>Capture files (one per <code>SENSOR_RING_SECONDS</code>), only while a capture runs</td><td>—</td></tr>
+  <tr><td>Zeek + <code>zeek_agent.py</code></td><td>Flow records, posted to the backend's <code>/v1/ingest/zeek</code>, only while a capture runs</td><td>—</td></tr>
+  <tr><td><code>pcap_server.py</code></td><td>Starts and stops captures (<code>capture_manager.py</code>), pcap slices and Nmap scans for the backend (token-protected)</td><td>5005</td></tr>
   <tr><td><code>publisher.py</code></td><td>Live packet stream for the Real Time page</td><td>5002</td></tr>
 </table>
-<p>It uses host networking, so it sees the host's real interface and opens 5005 and 5002 on the host itself. If a process stops, the container exits and Docker restarts it. Old capture files are deleted after <code>SENSOR_RETENTION_MINUTES</code>, and Zeek restarts daily so its log does not grow without limit. The sensor never sends a half-written capture: for the file being written it sends only the complete packets.</p>
+<p>It uses host networking, so it sees the host's real interface and opens 5005 and 5002 on the host itself. If a process stops, the container exits and Docker restarts it.</p>
+<p id="sensor-on-demand"><strong>Captures run on demand.</strong> By default (<code>SENSOR_CAPTURE_MODE=on-demand</code>) the sensor stores nothing until an admin starts a capture on the Continuous Monitoring page (or <code>POST /v1/captures/start</code>). A capture runs for the requested time (default <code>SENSOR_CAPTURE_DEFAULT_MINUTES</code>, at most <code>SENSOR_CAPTURE_MAX_MINUTES</code>) and also stops at <code>SENSOR_CAPTURE_MAX_BYTES</code> or on Stop. One capture runs at a time; if the sensor restarts during one, it continues until its end time. Flow statistics and the live role snapshots are only updated while a capture runs (the backend skips a snapshot round when nothing is captured). Each capture is kept in its own folder and listed with Download and Analyze; finished captures are deleted after <code>SENSOR_RETENTION_MINUTES</code>. <code>SENSOR_CAPTURE_MODE=continuous</code> brings back the old behaviour: always capturing, files older than the retention deleted, no Start/Stop. In both modes Zeek restarts daily so its log does not grow without limit. The sensor never sends a half-written capture: for the file being written it sends only the complete packets.</p>
 
 <h3 id="sensor-build">6.1 Build the image</h3>
 <pre><code>docker build -f deploy/k8s/images/sensor/Dockerfile -t penm-sensor:latest .   <span class="c"># from the project root</span></code></pre>
@@ -138,11 +139,15 @@ SENSOR_INTERFACE=&lt;interface&gt;                          <span class="c"># li
 SENSOR_HOST_API_URL=http://127.0.0.1:5555/v1/ingest/zeek
 SENSOR_URL=http://&lt;sensor-ip&gt;:5005
 <span class="c"># optional</span>
-SENSOR_RETENTION_MINUTES=360                          <span class="c"># capture history (default 1440 = 24 h)</span>
+SENSOR_CAPTURE_MODE=on-demand                         <span class="c"># or continuous</span>
+SENSOR_CAPTURE_DEFAULT_MINUTES=10                     <span class="c"># duration offered for a capture</span>
+SENSOR_CAPTURE_MAX_MINUTES=1440                       <span class="c"># longest capture (24 h)</span>
+SENSOR_CAPTURE_MAX_BYTES=2147483648                   <span class="c"># a capture stops at 2 GiB</span>
+SENSOR_RETENTION_MINUTES=360                          <span class="c"># finished captures kept (default 1440 = 24 h)</span>
 SENSOR_RING_SECONDS=3600                              <span class="c"># one capture file per hour</span>
 SENSOR_EXCLUDE_PORTS=5002 5005 5555                   <span class="c"># never captured (add 22 to drop SSH)</span>
 SENSOR_ENABLE_PUBLISHER=true                          <span class="c"># false: no Real Time stream</span></code></pre>
-<div class="warn"><p>Capture files grow fast on a busy link: one hour at 100 Mbit/s is up to about 45 GB. Check <code>df -h /var/lib/docker</code> and size <code>SENSOR_RETENTION_MINUTES</code> to the free space.</p></div>
+<div class="warn"><p>Capture files grow fast on a busy link: one hour at 100 Mbit/s is up to about 45 GB. In on-demand mode each capture stops at <code>SENSOR_CAPTURE_MAX_BYTES</code>, but several finished captures are kept until <code>SENSOR_RETENTION_MINUTES</code>; in continuous mode nothing caps the size. Check <code>df -h /var/lib/docker</code> and size these to the free space.</p></div>
 
 <h3 id="sensor-start">6.3 Start and check</h3>
 <pre><code>sudo ss -ltnp | grep -E ':(5005|5002)\b'                 <span class="c"># must print nothing (ports free)</span>
@@ -152,9 +157,9 @@ docker compose up -d --no-build backend                  <span class="c"># the b
 
 docker ps --format '{{.Names}}  {{.Status}}' | grep penm_sensor          <span class="c"># Up … (healthy)</span>
 docker logs penm_backend 2&gt;&amp;1 | grep "ingest/zeek" | tail -3           <span class="c"># flows arriving</span></code></pre>
-<p>Within a few minutes the Monitoring page shows statistics and <em>Full Payload</em> downloads a pcap. After the first snapshot interval, <em>Run Analysis on Latest Slice</em> works.</p>
+<p>On the Monitoring page, <em>Packet Capture</em> should say <em>idle</em> (or <em>continuous</em>). Start a capture: within a few minutes the page shows statistics and <em>Full Payload</em> downloads a pcap, and after the first snapshot interval <em>Run Analysis on Latest Slice</em> works. <em>The sensor does not support on-demand captures</em> means the sensor image is older than the backend: rebuild it.</p>
 <p id="sensor-elsewhere"><strong>Sensor on another machine:</strong> install Docker there, copy the image and <code>docker-compose.sensor.yml</code>, and create a <code>.env</code> next to it with <code>SECRET_TOKEN</code> (the backend's value), <code>SENSOR_INTERFACE</code> and <code>SENSOR_HOST_API_URL=http://&lt;server-ip&gt;:5555/v1/ingest/zeek</code>. On the backend set <code>SENSOR_URL=http://&lt;sensor-ip&gt;:5005</code>, and build the frontend with <code>WS_URL=ws://&lt;sensor-ip&gt;:5002</code>.</p>
-<p>Without Docker, <code>Host Files/start_sensor.sh &lt;interface&gt;</code> starts the same processes (dumpcap, Zeek, <code>pcap_server.py</code>, <code>zeek_agent.py</code>, and <code>publisher.py</code>) on a host that has tshark, Zeek, Nmap and Python installed. Copy <code>server/pcap_repair.py</code> next to the scripts. Settings go in <code>sensor.env</code> next to the script: <code>cp sensor.env.example sensor.env &amp;&amp; chmod 600 sensor.env</code>, then set <code>SECRET_TOKEN</code> (the backend's value) and <code>HOST_API_URL</code> (<code>http://&lt;backend-ip&gt;:5555/v1/ingest/zeek</code>); a variable set in the environment wins over the file. On the backend, point <code>SENSOR_URL</code> and <code>WS_URL</code> at the sensor host. The script stops with the log's last lines if <code>pcap_server.py</code> fails to start.</p>
+<p>Without Docker, <code>Host Files/start_sensor.sh &lt;interface&gt;</code> starts <code>pcap_server.py</code> and <code>publisher.py</code> on a host that has tshark, Zeek, Nmap and Python installed; <code>pcap_server.py</code> starts dumpcap, Zeek and <code>zeek_agent.py</code> for each capture. Copy <code>server/pcap_repair.py</code> next to the scripts. Because Zeek is started without sudo, give it capture rights once: <code>sudo setcap cap_net_raw,cap_net_admin=eip /opt/zeek/bin/zeek</code> (dumpcap usually has them already; the script checks both and prints the command if they are missing). The <code>CAPTURE_*</code>, <code>RETENTION_MINUTES</code> and <code>RING_SECONDS</code> settings go in <code>sensor.env</code> without the <code>SENSOR_</code> prefix. Settings go in <code>sensor.env</code> next to the script: <code>cp sensor.env.example sensor.env &amp;&amp; chmod 600 sensor.env</code>, then set <code>SECRET_TOKEN</code> (the backend's value) and <code>HOST_API_URL</code> (<code>http://&lt;backend-ip&gt;:5555/v1/ingest/zeek</code>); a variable set in the environment wins over the file. On the backend, point <code>SENSOR_URL</code> and <code>WS_URL</code> at the sensor host. The script stops with the log's last lines if <code>pcap_server.py</code> fails to start.</p>
 
 <h2 id="remote">7. Access from other machines</h2>
 <ol class="steps">

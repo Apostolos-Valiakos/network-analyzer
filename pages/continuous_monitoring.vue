@@ -30,6 +30,12 @@
     </v-row>
 
     <v-row class="mt-4">
+      <v-col cols="12">
+        <CapturePanel />
+      </v-col>
+    </v-row>
+
+    <v-row class="mt-0">
       <v-col cols="12" md="5">
         <v-card class="elevation-4 rounded-xl pa-4 h-100">
           <h3 class="text-h6 mb-4">Timeframe Selection</h3>
@@ -103,7 +109,10 @@
             class="mb-3"
           ></v-text-field>
           <div class="d-flex" style="gap: 8px">
-            <v-btn color="info" class="flex-grow-1" @click="downloadAnalytics('csv')"
+            <v-btn
+              color="info"
+              class="flex-grow-1"
+              @click="downloadAnalytics('csv')"
               >CSV</v-btn
             >
             <v-btn
@@ -131,7 +140,9 @@
         </v-col>
         <v-col cols="12" md="4">
           <v-card class="elevation-4 rounded-xl pa-4 text-center">
-            <h4 class="text-subtitle-1 grey--text text--darken-1">Total Packets</h4>
+            <h4 class="text-subtitle-1 grey--text text--darken-1">
+              Total Packets
+            </h4>
             <h2 class="text-h3 info--text font-weight-bold">
               {{ totalPackets.toLocaleString() }}
             </h2>
@@ -139,7 +150,9 @@
         </v-col>
         <v-col cols="12" md="4">
           <v-card class="elevation-4 rounded-xl pa-4 text-center">
-            <h4 class="text-subtitle-1 grey--text text--darken-1">Total Flow Records</h4>
+            <h4 class="text-subtitle-1 grey--text text--darken-1">
+              Total Flow Records
+            </h4>
             <h2 class="text-h3 success--text font-weight-bold">
               {{ stats.length }}
             </h2>
@@ -182,6 +195,7 @@
 
 <script>
 import { io } from "socket.io-client";
+import CapturePanel from "@/components/monitoring/CapturePanel.vue";
 import FlowLogTable from "@/components/monitoring/FlowLogTable.vue";
 import JammingAlertsPanel from "@/components/monitoring/JammingAlertsPanel.vue";
 import LiveAnalysisPanel from "@/components/monitoring/LiveAnalysisPanel.vue";
@@ -197,7 +211,14 @@ function localDateTimeInput(date) {
 
 export default {
   name: "ContinuousMonitoring",
-  components: { FlowLogTable, JammingAlertsPanel, LiveAnalysisPanel, MonitoringCharts, ScanPanel },
+  components: {
+    CapturePanel,
+    FlowLogTable,
+    JammingAlertsPanel,
+    LiveAnalysisPanel,
+    MonitoringCharts,
+    ScanPanel,
+  },
   data() {
     return {
       startTime: localDateTimeInput(new Date(Date.now() - 3600000)),
@@ -308,7 +329,11 @@ export default {
     downloadAnalytics(format) {
       let path = `/v1/network/export?${this.timeRangeQuery}&format=${format}`;
       if (this.exportLimit) path += `&limit=${this.exportLimit}`;
-      return this.download(path, `network_analytics.${format}`, "Export failed");
+      return this.download(
+        path,
+        `network_analytics.${format}`,
+        "Export failed"
+      );
     },
     downloadHeadersPcap() {
       return this.download(

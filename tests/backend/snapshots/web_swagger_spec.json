@@ -2364,6 +2364,435 @@
           ]
         }
       },
+      "/v1/captures": {
+        "get": {
+          "description": "The sensor's captures, newest first: running and finished ones. Finished captures are deleted RETENTION_MINUTES (default 24 h) after they ended.\n",
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "200": {
+              "description": "The captures.",
+              "schema": {
+                "properties": {
+                  "captures": {
+                    "items": {
+                      "properties": {
+                        "ends_at": {
+                          "Unix epoch seconds (null in continuous mode)": null,
+                          "description": "Planned end",
+                          "type": "number"
+                        },
+                        "files": {
+                          "type": "integer"
+                        },
+                        "id": {
+                          "example": "20261216-101500",
+                          "type": "string"
+                        },
+                        "max_bytes": {
+                          "type": "integer"
+                        },
+                        "mode": {
+                          "enum": [
+                            "on-demand",
+                            "continuous"
+                          ],
+                          "type": "string"
+                        },
+                        "name": {
+                          "example": "gNB attach test",
+                          "type": "string"
+                        },
+                        "size_bytes": {
+                          "type": "integer"
+                        },
+                        "started": {
+                          "description": "Unix epoch seconds",
+                          "type": "number"
+                        },
+                        "status": {
+                          "enum": [
+                            "running",
+                            "finished",
+                            "failed"
+                          ],
+                          "type": "string"
+                        },
+                        "stop_reason": {
+                          "description": "stopped by user, duration reached, size limit reached, ended while the sensor was down, capture mode changed to ..., or dumpcap's error",
+                          "example": "duration reached",
+                          "type": "string"
+                        },
+                        "stopped_at": {
+                          "description": "Unix epoch seconds",
+                          "or null while running": null,
+                          "type": "number"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "401": {
+              "description": "Missing or invalid login token."
+            },
+            "503": {
+              "description": "Sensor is unreachable."
+            },
+            "504": {
+              "description": "Sensor request timed out."
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "List Captures",
+          "tags": [
+            "Capture"
+          ]
+        }
+      },
+      "/v1/captures/start": {
+        "post": {
+          "consumes": [
+            "application/json"
+          ],
+          "description": "Starts packet capture (dumpcap) and flow logging (Zeek) on the sensor. One capture at a time. It stops by itself after duration_minutes (default and maximum set on the sensor: CAPTURE_DEFAULT_MINUTES 10, CAPTURE_MAX_MINUTES 1440) or when its files reach CAPTURE_MAX_BYTES (2 GiB), whichever comes first; POST /v1/captures/stop ends it earlier. Admins only.\n",
+          "parameters": [
+            {
+              "in": "body",
+              "name": "body",
+              "required": false,
+              "schema": {
+                "properties": {
+                  "duration_minutes": {
+                    "description": "At least 1, at most the sensor's maximum.",
+                    "example": 10,
+                    "type": "number"
+                  },
+                  "name": {
+                    "description": "Label shown in the list (at most 80 characters); default Capture <date time>.",
+                    "example": "gNB attach test",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          ],
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "201": {
+              "description": "The capture started.",
+              "schema": {
+                "properties": {
+                  "ends_at": {
+                    "description": "Unix epoch seconds",
+                    "type": "number"
+                  },
+                  "files": {
+                    "type": "integer"
+                  },
+                  "id": {
+                    "example": "20261216-101500",
+                    "type": "string"
+                  },
+                  "max_bytes": {
+                    "type": "integer"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "size_bytes": {
+                    "type": "integer"
+                  },
+                  "started": {
+                    "description": "Unix epoch seconds",
+                    "type": "number"
+                  },
+                  "status": {
+                    "example": "running",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "400": {
+              "description": "Bad name or duration."
+            },
+            "401": {
+              "description": "Missing or invalid login token."
+            },
+            "403": {
+              "description": "The caller is not an admin."
+            },
+            "409": {
+              "description": "A capture is already running, or the sensor captures continuously."
+            },
+            "500": {
+              "description": "The sensor could not start dumpcap or Zeek."
+            },
+            "503": {
+              "description": "Sensor is unreachable."
+            },
+            "504": {
+              "description": "Sensor request timed out."
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Start a Capture (admin)",
+          "tags": [
+            "Capture"
+          ]
+        }
+      },
+      "/v1/captures/status": {
+        "get": {
+          "description": "Whether the sensor is capturing now. In on-demand mode (CAPTURE_MODE on the sensor, the default) dumpcap and Zeek run only while a capture started with POST /v1/captures/start runs; in continuous mode they always run.\n",
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "200": {
+              "description": "The sensor's capture state and limits.",
+              "schema": {
+                "properties": {
+                  "capturing": {
+                    "type": "boolean"
+                  },
+                  "current": {
+                    "description": "The running capture (same fields as in GET /v1/captures), or null.",
+                    "type": "object"
+                  },
+                  "limits": {
+                    "properties": {
+                      "default_seconds": {
+                        "example": 600,
+                        "type": "integer"
+                      },
+                      "max_bytes": {
+                        "example": 2147483648,
+                        "type": "integer"
+                      },
+                      "max_seconds": {
+                        "example": 86400,
+                        "type": "integer"
+                      },
+                      "retention_seconds": {
+                        "example": 86400,
+                        "type": "integer"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "mode": {
+                    "enum": [
+                      "on-demand",
+                      "continuous"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "401": {
+              "description": "Missing or invalid login token."
+            },
+            "502": {
+              "description": "The sensor answered with an error, or is too old for on-demand capture."
+            },
+            "503": {
+              "description": "Sensor is unreachable."
+            },
+            "504": {
+              "description": "Sensor request timed out."
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Sensor Capture Status",
+          "tags": [
+            "Capture"
+          ]
+        }
+      },
+      "/v1/captures/stop": {
+        "post": {
+          "description": "Stops dumpcap and Zeek on the sensor. The capture's files stay available until RETENTION_MINUTES after it ended. Admins only.",
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "200": {
+              "description": "The stopped capture (status finished, stop_reason \"stopped by user\")."
+            },
+            "401": {
+              "description": "Missing or invalid login token."
+            },
+            "403": {
+              "description": "The caller is not an admin."
+            },
+            "409": {
+              "description": "No capture is running, or the sensor captures continuously."
+            },
+            "503": {
+              "description": "Sensor is unreachable."
+            },
+            "504": {
+              "description": "Sensor request timed out."
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Stop the Running Capture (admin)",
+          "tags": [
+            "Capture"
+          ]
+        }
+      },
+      "/v1/captures/{capture_id}/analyze": {
+        "post": {
+          "consumes": [
+            "application/json"
+          ],
+          "description": "Copies the capture from the sensor and runs the same full analysis as POST /automated-analysis on it. It is stored in History as the caller's, with source \"capture\", and the answer has the same fields.\nRate limit: 5 requests per minute.\n",
+          "parameters": [
+            {
+              "description": "The capture's id, e.g. 20261216-101500.",
+              "in": "path",
+              "name": "capture_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "in": "body",
+              "name": "body",
+              "required": false,
+              "schema": {
+                "properties": {
+                  "model_name": {
+                    "default": "rule_based",
+                    "description": "Accepted for compatibility and ignored.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          ],
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "200": {
+              "description": "As POST /automated-analysis (filename, analysis, roles, role_details, ue_sessions, privacy_records, summary, signalling, applications, findings, warnings)."
+            },
+            "400": {
+              "description": "Invalid capture id."
+            },
+            "401": {
+              "description": "Missing or invalid login token."
+            },
+            "404": {
+              "description": "No such capture, or it holds no packets."
+            },
+            "429": {
+              "description": "Rate limit exceeded."
+            },
+            "500": {
+              "description": "The analysis failed."
+            },
+            "502": {
+              "description": "Copying the capture from the sensor failed."
+            },
+            "503": {
+              "description": "Sensor is unreachable."
+            },
+            "504": {
+              "description": "Sensor request timed out."
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Analyze a Capture",
+          "tags": [
+            "Capture"
+          ]
+        }
+      },
+      "/v1/captures/{capture_id}/download": {
+        "get": {
+          "description": "The whole capture as one pcap (its files merged). For a running capture, the packets captured so far.\n",
+          "parameters": [
+            {
+              "description": "The capture's id, e.g. 20261216-101500.",
+              "in": "path",
+              "name": "capture_id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "produces": [
+            "application/vnd.tcpdump.pcap"
+          ],
+          "responses": {
+            "200": {
+              "description": "The pcap file."
+            },
+            "400": {
+              "description": "Invalid capture id."
+            },
+            "401": {
+              "description": "Missing or invalid login token."
+            },
+            "404": {
+              "description": "No such capture, or it holds no packets."
+            },
+            "502": {
+              "description": "The sensor could not merge the capture's files."
+            },
+            "503": {
+              "description": "Sensor is unreachable."
+            },
+            "504": {
+              "description": "Sensor request timed out."
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Download a Capture",
+          "tags": [
+            "Capture"
+          ]
+        }
+      },
       "/v1/history/cluster/{cluster_id}": {
         "delete": {
           "description": "Deletes the stored clustering result.",

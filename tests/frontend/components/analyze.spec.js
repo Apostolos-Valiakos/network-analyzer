@@ -342,6 +342,27 @@ describe('Analyze page', () => {
     expect(JSON.parse(localStorage.getItem('analyze:latest')).clusters).toHaveLength(1)
   })
 
+  test('?capture=<id> analyses a sensor capture instead of loading the cache', async () => {
+    localStorage.setItem('analyze:latest', JSON.stringify({ filename: 'old.pcap', analysis: { total_packets: 1 } }))
+    const json = jest.fn((path) => {
+      if (path === '/v1/captures/20261216-101500/analyze') return Promise.resolve(UPLOAD)
+      if (path.startsWith('/analyze-saved-pcap/')) return Promise.resolve({ analysis: { ip_protocols: {} } })
+      if (path.startsWith('/suggested_clusters')) return Promise.resolve({ best_k: 2, modularity_scores: [] })
+      if (path === '/clustering') return Promise.resolve({ clusters: [] })
+      return Promise.reject(new Error(`unexpected ${path}`))
+    })
+    const replace = jest.fn()
+    const wrapper = shallowMount(AnalyzePage, {
+      mocks: { $api: { json, url: (p) => p }, $apiFetch: jest.fn(),
+               $route: { query: { capture: '20261216-101500' } }, $router: { replace } },
+    })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(json.mock.calls[0]).toEqual(['/v1/captures/20261216-101500/analyze', { method: 'POST' }, 'Analysis failed'])
+    expect(wrapper.vm.filename).toBe(UPLOAD.filename)
+    expect(wrapper.vm.loadedFromCache).toBe(false)
+    expect(replace).toHaveBeenCalledWith({ query: {} })
+  })
+
   test('the signalling report comes from the upload response', async () => {
     const json = jest.fn((path) => {
       if (path === '/automated-analysis') return Promise.resolve({ ...UPLOAD, signalling: SIGNALLING, applications: APPLICATIONS, findings: FINDINGS })

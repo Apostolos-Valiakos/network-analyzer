@@ -12,6 +12,16 @@
 #                     e.g. http://<backend-ip>:5555/v1/ingest/zeek
 #   HOST_IP           this machine's address (default: the first of hostname -I)
 #   ENABLE_PUBLISHER  "false" skips publisher.py (Real Time page, port 5002)
+#   CAPTURE_MODE      "on-demand" (default): dumpcap and Zeek run only while a
+#                     capture started from PENM runs; "continuous": always
+#   CAPTURE_DEFAULT_MINUTES, CAPTURE_MAX_MINUTES, CAPTURE_MAX_BYTES,
+#   RETENTION_MINUTES, RING_SECONDS  capture limits (see sensor.env.example)
+#   ZEEK_BIN          Zeek binary (default /opt/zeek/bin/zeek)
+#
+# pcap_server.py starts dumpcap and Zeek when a capture starts, as your user,
+# so both need capture rights once (no sudo at run time):
+#   sudo setcap cap_net_raw,cap_net_admin=eip /usr/bin/dumpcap
+#   sudo setcap cap_net_raw,cap_net_admin=eip /opt/zeek/bin/zeek
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR" || exit 1
@@ -57,12 +67,15 @@ need_module() {
 }
 need_module pcap_repair.py
 
-PCAP_DIR="$SCRIPT_DIR/generated_pcaps"
+need_module capture_manager.py
 
-echo -e "\n[*] Cleaning up old PCAP and log files..."
+PCAP_DIR="$SCRIPT_DIR/generated_pcaps"
+ZEEK_BIN="${ZEEK_BIN:-/opt/zeek/bin/zeek}"
+DUMPCAP_BIN="${DUMPCAP_BIN:-/usr/bin/dumpcap}"
+
+# Captures are kept (and a running one resumes) across restarts; pcap_server.py
+# deletes them after RETENTION_MINUTES.
 mkdir -p "$PCAP_DIR"
-sudo rm -rf "$PCAP_DIR"/*
-rm -f conn.log
 
 if [ ! -d "$PCAP_DIR" ] || [ ! -w "$PCAP_DIR" ]; then
     echo -e "\n[!] $PCAP_DIR is missing or not writable by $(whoami)."
@@ -76,32 +89,22 @@ echo -e "\n Starting Sensor Node on interface: $INTERFACE (this host: $HOST_IP, 
 # 5005 pcap_server) and its traffic to the backend.
 FILTER="not (host $HOST_IP and (port 5002 or port 5005 or port $BACKEND_PORT))"
 
+# Capture rights for the programs pcap_server.py starts.
+for bin in "$DUMPCAP_BIN" "$ZEEK_BIN"; do
+    [ -x "$bin" ] || fail "$bin not found (set DUMPCAP_BIN / ZEEK_BIN in sensor.env)"
+    getcap "$bin" 2>/dev/null | grep -q cap_net_raw \
+        || fail "$bin cannot capture as $(whoami). Give it capture rights once:
+    sudo setcap cap_net_raw,cap_net_admin=eip $bin"
+done
+
+export CAPTURE_INTERFACE="$INTERFACE" CAPTURE_FILTER="$FILTER" ZEEK_BIN DUMPCAP_BIN
+export ZEEK_DIR="$SCRIPT_DIR/zeek"
+
 echo -e "\n[*] Capture filter: $FILTER"
-echo -e "\n[*] Starting dumpcap (Ring Buffer)... (log: dumpcap.log)"
-/usr/bin/dumpcap -i $INTERFACE -b filesize:500000 -b files:3 \
-  -w "$PCAP_DIR/continuous_capture.pcap" \
-  -f "$FILTER" > dumpcap.log 2>&1 &
-DUMPCAP_PID=$!
-
-sleep 1
-if ! kill -0 $DUMPCAP_PID 2>/dev/null; then
-    echo -e "\n[!] dumpcap exited immediately. Output:"
-    cat dumpcap.log
-fi
-
-echo -e "\n[*] Starting Zeek..."
-sudo /opt/zeek/bin/zeek -C -i $INTERFACE LogAscii::use_json=T tuning.zeek -f "$FILTER" > /dev/null 2>&1 &
-ZEEK_PID=$!
-
-sleep 2
-
+echo -e "\n[*] Capture mode: ${CAPTURE_MODE:-on-demand} (dumpcap and Zeek are started by pcap_server.py)"
 echo -e "\n[*] Starting PCAP Server (Port 5005)... (log: pcap_server.log)"
 python3 pcap_server.py > pcap_server.log 2>&1 &
 PCAP_PID=$!
-
-echo -e "\n[*] Starting Zeek Agent..."
-python3 zeek_agent.py &
-AGENT_PID=$!
 
 PUBLISHER_PID=""
 if [ "${ENABLE_PUBLISHER:-true}" = "true" ]; then
@@ -110,8 +113,10 @@ if [ "${ENABLE_PUBLISHER:-true}" = "true" ]; then
     PUBLISHER_PID=$!
 fi
 
+# pcap_server.py stops dumpcap and Zeek itself when it gets TERM.
 stop_all() {
-    sudo kill $DUMPCAP_PID $ZEEK_PID $PCAP_PID $AGENT_PID $PUBLISHER_PID 2>/dev/null
+    kill $PCAP_PID $PUBLISHER_PID 2>/dev/null
+    wait $PCAP_PID 2>/dev/null
 }
 
 # The backend needs pcap_server.py (port 5005): stop at once if it died.

@@ -84,7 +84,42 @@ def test_latest_roles_serves_the_stored_snapshot(sched, app, client, admin_heade
 def test_unreachable_sensor_is_logged_not_raised(sched, app, caplog):
     with patch.object(sched.requests, "get", side_effect=requests.exceptions.ConnectionError("refused")):
         sched.run_role_snapshot(app)
-    assert "could not fetch a slice from the sensor" in caplog.text
+    assert "could not ask the sensor whether it captures" in caplog.text
+
+
+def _status(capturing=None, code=200):
+    response = MagicMock()
+    response.status_code = code
+    response.raise_for_status.return_value = None
+    response.json.return_value = {"capturing": capturing}
+    return response
+
+
+def test_round_is_skipped_while_the_sensor_is_not_capturing(sched, app, caplog):
+    caplog.set_level("INFO")
+    with patch.object(sched.requests, "get", return_value=_status(False)) as get:
+        sched.run_role_snapshot(app)
+        sched.run_role_snapshot(app)
+    # Only the status is asked; no slice is fetched.
+    assert all(c.args[0].endswith("/capture/status") for c in get.call_args_list)
+    assert caplog.text.count("not capturing") == 1   # logged once, not every round
+
+
+def test_slice_is_fetched_while_capturing(sched, app, monkeypatch, tmp_path):
+    sample = open(FIXTURE_PCAP, "rb").read()
+    monkeypatch.setattr(sched, "store_roles", lambda path, taken_at: 0)
+
+    def fake_get(url, **kwargs):
+        return _status(True) if url.endswith("/capture/status") else _sensor_response(sample)
+
+    with patch.object(sched.requests, "get", side_effect=fake_get):
+        sched.run_role_snapshot(app)
+    assert (tmp_path / "latest_snapshot.pcap").read_bytes() == sample
+
+
+def test_older_sensor_without_status_counts_as_capturing(sched):
+    with patch.object(sched.requests, "get", return_value=_status(code=404)):
+        assert sched.sensor_capturing() is True
 
 
 def test_disabled_scheduler_does_not_start(sched, app, monkeypatch):

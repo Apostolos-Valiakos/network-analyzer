@@ -155,23 +155,30 @@ def automated_analysis():
     pcap_path = Path(PCAP_GEN_OUTPUT_DIR) / unique_name
     file.save(str(pcap_path))
     trim_incomplete_tail(str(pcap_path))
+    return analyze_stored_pcap(pcap_path, file.filename, "upload", request.form.get("model_name", "rule_based"))
 
+
+def analyze_stored_pcap(pcap_path, original_filename, source, model_name="rule_based"):
+    """The full analysis of a capture already saved in PCAP_GEN_OUTPUT_DIR
+    (an upload, or a sensor capture fetched by /v1/captures/<id>/analyze):
+    stored as a PcapFile of the caller, answered as /automated-analysis does."""
+    pcap_path = Path(pcap_path)
+    unique_name = pcap_path.name
     pcap_id = None
     try:
         pcap_record = PcapFile(
             filename=unique_name,
-            original_filename=file.filename,
+            original_filename=original_filename,
             file_path=str(pcap_path),
             file_size=os.path.getsize(pcap_path),
             status="PROCESSING",
-            source="upload",
+            source=source,
             user_id=current_user_id(),
         )
         db.session.add(pcap_record)
         db.session.commit()
         pcap_id = pcap_record.id
 
-        model_name = request.form.get("model_name", "rule_based")
         stored_result = run_core_analysis(str(pcap_path), model_name, "ML Pipeline")
         # Parts that failed while the rest succeeded; shown to the user.
         warnings = list(stored_result.get("warnings", []))

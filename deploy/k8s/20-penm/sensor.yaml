@@ -70,6 +70,16 @@ spec:
             # NodePorts and sensor ports.
             - name: EXCLUDE_PORTS
               value: "6443 2379 2380 10250 10257 10259 4240 4244 4245 22 30080 30555 5005 5002"
+            # on-demand: dumpcap and Zeek run only while a capture started from
+            # Continuous Monitoring runs; "continuous": always (the old behaviour).
+            - name: CAPTURE_MODE
+              value: on-demand
+            - name: CAPTURE_DEFAULT_MINUTES
+              value: "10"
+            - name: CAPTURE_MAX_MINUTES
+              value: "1440"
+            - name: CAPTURE_MAX_BYTES
+              value: "2147483648"
             - name: RETENTION_MINUTES
               value: "1440"
             - name: RING_SECONDS
