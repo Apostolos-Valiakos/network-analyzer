@@ -1,0 +1,113 @@
+tags:
+  - Active Probing
+summary: Profile, then Scan (job status and result)
+description: >
+  The job started by POST /v1/profile-scan: its status (pending, profiling,
+  scanning, completed, failed), the IPs it scanned, warnings, the error when
+  it failed, and when completed the unified result. With format=csv the
+  result is a CSV with one row per IP (409 until the job has completed).
+  Only the job's owner (or an admin) can read it. A job left unfinished by
+  a backend restart is reported as failed.
+produces:
+  - application/json
+  - text/csv
+security:
+  - Bearer: []
+parameters:
+  - name: job_id
+    in: path
+    type: string
+    required: true
+  - name: format
+    in: query
+    type: string
+    required: false
+    default: json
+    enum: [json, csv]
+    description: >
+      csv columns: ip, role, confidence, scanned, host_state, hostname,
+      open_ports ("22/tcp ssh (OpenSSH 8.9); ..."), cves, k8s_namespace,
+      k8s_pod, reasoning.
+responses:
+  200:
+    description: The job (JSON), or its result (CSV).
+    schema:
+      type: object
+      properties:
+        job_id: {type: string}
+        status: {type: string, enum: [pending, profiling, scanning, completed, failed]}
+        source: {type: string, enum: [pcap, live]}
+        profile: {type: string, enum: [fast, deep, vuln]}
+        request: {type: object, description: The request's filters.}
+        pcap_id: {type: string, description: For source "pcap".}
+        targets:
+          type: array
+          items: {type: string}
+          description: IPs sent to Nmap.
+        warnings:
+          type: array
+          items: {type: string}
+          description: Only when something did not go fully to plan (IPv6 addresses not scanned, partial profiling, ...).
+        error: {type: string, description: Only for a failed job.}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        result:
+          type: object
+          description: Only for a completed job.
+          properties:
+            roles_from:
+              type: object
+              description: 'Where the roles came from: {"source": "pcap", "pcap_file"} or {"source": "live", "snapshot_source", "snapshot_ts"}.'
+            summary:
+              type: object
+              properties:
+                profiled: {type: integer}
+                scanned: {type: integer}
+                responding: {type: integer}
+                open_ports: {type: integer}
+                cves: {type: integer}
+            hosts:
+              type: array
+              items:
+                type: object
+                properties:
+                  ip: {type: string, example: "10.244.0.31"}
+                  role: {type: string, example: "AMF"}
+                  confidence: {type: number, example: 0.95}
+                  reasoning: {type: string}
+                  scanned: {type: boolean, description: False for Unidentified IPs and those filtered out.}
+                  k8s: {type: object, description: The pod behind the IP, when known (as in GET /v1/network/roles/latest).}
+                  scan:
+                    type: object
+                    description: Only for scanned IPs.
+                    properties:
+                      state: {type: string, example: "up", description: '"no response" when Nmap did not report the host.'}
+                      hostname: {type: string}
+                      ports:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            port: {type: integer, example: 7777}
+                            protocol: {type: string, example: "tcp"}
+                            state: {type: string, example: "open"}
+                            service: {type: string, example: "http"}
+                            version: {type: string}
+                            cves:
+                              type: array
+                              items: {type: string}
+  400:
+    description: format is not json or csv.
+  401:
+    description: Missing or invalid JWT.
+  403:
+    description: The job belongs to another user.
+  404:
+    description: No such job.
+  409:
+    description: format=csv before the job has completed.
+    schema:
+      type: object
+      properties:
+        error: {type: string}
+        status: {type: string}

@@ -135,7 +135,9 @@ def test_sensor_scripts_have_no_built_in_token():
     with open(os.path.join(_HOST_FILES, "start_sensor.sh"), encoding="utf-8") as f:
         script = f.read()
     assert not re.search(r"SECRET_TOKEN:-[0-9a-fA-F]{16,}", script)
-    assert 'if [ -z "${SECRET_TOKEN:-}" ]' in script
+    # It refuses to start without the token (from sensor.env or the environment).
+    assert ('if [ -z "${SECRET_TOKEN:-}" ]' in script
+            or '[ -n "${SECRET_TOKEN:-}" ] || fail' in script)
     for name in ("pcap_server.py", "zeek_agent.py"):
         with open(os.path.join(_HOST_FILES, name), encoding="utf-8") as f:
             assert 'os.environ.get("SECRET_TOKEN", "")' in f.read()

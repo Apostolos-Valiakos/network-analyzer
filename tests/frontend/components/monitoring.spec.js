@@ -140,6 +140,28 @@ describe('continuous_monitoring page', () => {
     expect(wrapper.vm.stats).toHaveLength(1)
   })
 
+  it('hands live jamming alerts to the panel only in live mode', async () => {
+    const wrapper = mountPage([])
+    await new Promise((resolve) => setTimeout(resolve))
+    const addAlerts = jest.fn()
+    wrapper.vm.$refs.jamming.addAlerts = addAlerts
+    handlers.jamming_alert([{ session_id: 'g' }])
+    expect(addAlerts).toHaveBeenCalledWith([{ session_id: 'g' }])
+    wrapper.vm.isLive = false
+    handlers.jamming_alert([{ session_id: 'g' }])
+    expect(addAlerts).toHaveBeenCalledTimes(1)
+  })
+
+  it('Apply reloads the statistics and the jamming panel', async () => {
+    const wrapper = mountPage([])
+    await new Promise((resolve) => setTimeout(resolve))
+    const load = jest.fn()
+    wrapper.vm.$refs.jamming.load = load
+    wrapper.vm.apply()
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(wrapper.vm.$api.json).toHaveBeenCalledTimes(2)
+  })
+
   it('shows an error when statistics cannot be loaded', async () => {
     const wrapper = mountPage()
     wrapper.vm.$api.json.mockRejectedValue(new Error('Request failed (500)'))

@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PENM Jamming Alerts: Installation and Integration</title>
+<link rel="stylesheet" href="assets/guide.css">
+</head>
+<body>
+<div class="layout">
+<nav class="toc">
+  <a class="home" href="index.html">&larr; Documentation home</a>
+  <a href="#overview">1. What you get</a>
+  <a href="#requirements">2. Requirements</a>
+  <a href="#install">3. Install PENM</a>
+  <a href="#endpoint">4. The alerts endpoint</a>
+  <a class="sub" href="#fields">Record fields</a>
+  <a class="sub" href="#responses">Responses and errors</a>
+  <a href="#xapp">5. Point the xApp at PENM</a>
+  <a href="#test">6. Test it</a>
+  <a class="sub" href="#curl">With curl</a>
+  <a class="sub" href="#replay">With the replay script</a>
+  <a class="sub" href="#check">Check the result</a>
+  <a href="#sensor">7. Optional: the capture sensor</a>
+  <a href="#trouble">8. Troubleshooting</a>
+  <a href="#remove">9. Stop and remove</a>
+  <a href="#feedback">10. What we would like to hear back</a>
+</nav>
+<main>
+<header class="doc-head">
+  <p class="eyebrow">Integration Guide</p>
+  <h1>Send jamming alerts to PENM</h1>
+  <p class="lede">For the team running the jamming-detection xApp: install a PENM test instance from the bundle, point the xApp at <code>POST /v1/ingest/alerts</code>, and check that the alerts arrive. Addresses are shown as placeholders such as <code>&lt;penm-host&gt;</code>.</p>
+</header>
+
+<h2 id="overview">1. What you get</h2>
+<p>PENM (Privacy Enhanced Network Profiler/Monitor) receives the xApp's status lines and events, stores them, shows them on its <em>Continuous Monitoring</em> page, and forwards state changes as alerts to the XTRUST-6G R13 node.</p>
+<pre class="diagram">  jamming xApp ──POST /v1/ingest/alerts──► PENM backend (:5555) ──► database (7 days)
+                                              │        │
+                         live view (Socket.IO)│        └──► WP5 notices (jamming_detected,
+                                              ▼              type_changed, cleared) for R13
+                         browser ── PENM UI (:80), Continuous Monitoring page</pre>
+<p>The bundle <code>penm-snt-&lt;date&gt;.tar.gz</code> contains:</p>
+<table>
+  <tr><th>File</th><th>What</th></tr>
+  <tr><td><code>penm-images.tar.gz</code></td><td>The Docker images: backend, frontend, capture sensor and database (TimescaleDB)</td></tr>
+  <tr><td><code>docker-compose.yml</code></td><td>Starts the containers from those images (nothing is built)</td></tr>
+  <tr><td><code>.env.example</code></td><td>Settings template</td></tr>
+  <tr><td><code>replay_alerts.py</code></td><td>Sends an alert file to PENM, to test without the xApp</td></tr>
+  <tr><td><code>xtrust_alerts_received.jsonl</code></td><td>The sample alerts you sent us (94 records)</td></tr>
+  <tr><td><code>alerts-integration.html</code></td><td>This guide</td></tr>
+  <tr><td><code>VERSION.txt</code></td><td>Build date, source version and image IDs; please quote it when you report a problem</td></tr>
+</table>
+
+<h2 id="requirements">2. Requirements</h2>
+<ul>
+  <li>A Linux host (x86-64) with Docker Engine 20.10 or newer and the Compose plugin (<code>docker compose version</code> works).</li>
+  <li>About 4 GB of free disk space, 2 CPU cores and 4 GB of RAM.</li>
+  <li>Free ports: <strong>80</strong> (UI) and <strong>5555</strong> (API). With the optional sensor also 5002 and 5005.</li>
+  <li>Python 3.8 or newer for <code>replay_alerts.py</code> (standard library only), and <code>curl</code>.</li>
+  <li>The xApp must reach <code>&lt;penm-host&gt;:5555</code> over TCP.</li>
+</ul>
+<div class="note"><p>The UI is built for <code>http://localhost</code>: open it in a browser <strong>on the PENM host</strong> (or through an SSH tunnel: <code>ssh -L 80:localhost:80 -L 5555:localhost:5555 &lt;user&gt;@&lt;penm-host&gt;</code>). The alerts endpoint itself accepts requests from any address.</p></div>
+
+<h2 id="install">3. Install PENM</h2>
+<ol class="steps">
+  <li><p><strong>Unpack the bundle</strong> and load the images (takes a few minutes):</p>
+<pre>tar xzf penm-snt-&lt;date&gt;.tar.gz
+cd penm-snt-&lt;date&gt;
+gunzip -c penm-images.tar.gz | docker load</pre>
+  <p>The last lines list <code>penm-backend:snt</code>, <code>penm-frontend:snt</code>, <code>penm-sensor:snt</code> and <code>timescale/timescaledb:latest-pg14</code>.</p></li>
+
+  <li><p><strong>Create the settings file</strong>:</p>
+<pre>cp .env.example .env
+for v in DB_PASSWORD JWT_SECRET_KEY SECRET_TOKEN; do
+  sed -i "s|^$v=.*|$v=$(openssl rand -hex 32)|" .env
+done
+nano .env        # set ADMIN_PASSWORD (and ADMIN_USERNAME if you like)</pre>
+  <p>Leave <code>ALERTS_TOKEN</code> empty for the test: the endpoint then needs no authentication.</p></li>
+
+  <li><p><strong>Start PENM</strong>:</p>
+<pre>docker compose up -d
+docker compose ps</pre>
+  <p>After about 30 seconds <code>penm_db</code>, <code>penm_backend</code> and <code>penm_frontend</code> are <code>Up</code>. The backend creates the database tables and the admin account on its first start.</p></li>
+
+  <li><p><strong>Check the API</strong>:</p>
+<pre>curl -s -o /dev/null -w "%{http_code}\n" http://localhost:5555/apidocs/</pre>
+  <p><code>200</code> means the backend is running. <code>http://localhost:5555/apidocs</code> is the interactive API reference (section <em>Jamming Alerts</em>).</p></li>
+
+  <li><p><strong>Log in to the UI</strong>: open <code>http://localhost</code>, sign in with <code>ADMIN_USERNAME</code> / <code>ADMIN_PASSWORD</code> and go to <em>Continuous Monitoring</em>. The <em>Jamming Alerts (SNT xApp)</em> panel is at the bottom and says "No jamming alerts received yet."</p></li>
+</ol>
+
+<h2 id="endpoint">4. The alerts endpoint</h2>
+<table>
+  <tr><th>URL</th><td><code>http://&lt;penm-host&gt;:5555/v1/ingest/alerts</code></td></tr>
+  <tr><th>Method</th><td><code>POST</code></td></tr>
+  <tr><th>Body</th><td>One JSON object, a JSON array of objects, or JSON lines (one object per line). PENM detects which; the <code>Content-Type</code> header is not checked (<code>application/json</code> or <code>application/x-ndjson</code> are good choices).</td></tr>
+  <tr><th>Authentication</th><td>None while PENM's <code>ALERTS_TOKEN</code> is empty (this test). When it is set: header <code>Authorization: Bearer &lt;ALERTS_TOKEN&gt;</code>.</td></tr>
+  <tr><th>Limits</th><td>300 requests per minute per client IP, 1 MB per request, 1000 records per request (settings <code>ALERTS_RATE_LIMIT</code>, <code>ALERTS_MAX_BYTES</code>, <code>ALERTS_MAX_RECORDS</code> in <code>.env</code>). One request per second per gNB, as the xApp sends today, is well within them.</td></tr>
+  <tr><th>Storage</th><td>Every valid record, status lines included, kept for 7 days (<code>ALERTS_RETENTION_HOURS</code>).</td></tr>
+</table>
+
+<h3 id="fields">Record fields</h3>
+<p>Every record needs all six fields. Other fields are ignored. Values of <code>event</code> and <code>jamming_class</code> are not restricted to the ones below, so a new class needs no change in PENM.</p>
+<table>
+  <tr><th>Field</th><th>Type</th><th>Rules</th><th>Example</th></tr>
+  <tr><td><code>session_id</code></td><td>string</td><td>1 to 128 characters, no control characters</td><td><code>"xtrust-gnb-01"</code></td></tr>
+  <tr><td><code>timestamp</code></td><td>string</td><td>ISO-8601 with <code>Z</code> or an offset (<code>+02:00</code>); up to 9 fractional digits, stored to the microsecond in UTC. A time <strong>without a zone is rejected</strong>.</td><td><code>"2026-12-14T10:42:19.511Z"</code></td></tr>
+  <tr><td><code>event</code></td><td>string</td><td>1 to 64 characters. Known: <code>status</code>, <code>jamming_detected</code>, <code>type_changed</code>, <code>cleared</code></td><td><code>"jamming_detected"</code></td></tr>
+  <tr><td><code>jamming_class</code></td><td>string</td><td>1 to 64 characters. Known: <code>without</code>, <code>constant</code>, <code>pilot</code>, <code>sweep</code>. The UI treats <code>without</code> as "no jamming" and every other class as jamming.</td><td><code>"constant"</code></td></tr>
+  <tr><td><code>confidence</code></td><td>number</td><td>0.0 to 1.0</td><td><code>0.95</code></td></tr>
+  <tr><td><code>jammed_slot_ratio</code></td><td>number</td><td>0.0 to 1.0</td><td><code>1.0</code></td></tr>
+</table>
+<p>A record with the same <code>timestamp</code>, <code>session_id</code> and <code>event</code> as one already stored (a retry, for example) is counted as a duplicate and stored once.</p>
+
+<h3 id="responses">Responses and errors</h3>
+<p><strong>200</strong>: at least one record was valid. The valid ones are stored even if others in the same request are not; <code>rejected</code> appears only when some record was invalid, with its 0-based position:</p>
+<pre>{"status": "ok", "received": 3, "stored": 1, "duplicates": 1,
+ "rejected": [{"index": 2, "error": "confidence must be between 0 and 1"}]}</pre>
+<table>
+  <tr><th>Status</th><th>When</th><th>Body</th></tr>
+  <tr><td>400</td><td>Body empty, not JSON / JSON lines, not UTF-8, more than 1000 records, or no valid record. Nothing is stored.</td><td><code>{"error": "...", "received": n, "rejected": [...]}</code> (the last two when records were checked)</td></tr>
+  <tr><td>401</td><td><code>ALERTS_TOKEN</code> is set and the <code>Authorization</code> header is missing or wrong</td><td><code>{"error": "Unauthorized"}</code></td></tr>
+  <tr><td>413</td><td>Body larger than 1 MB</td><td><code>{"error": "The body is larger than 1048576 bytes"}</code></td></tr>
+  <tr><td>429</td><td>More than 300 requests in a minute from this IP</td><td>Retry after a short wait</td></tr>
+  <tr><td>500</td><td>Database error; nothing from the request is stored</td><td><code>{"error": "Internal server error"}</code>. Retrying is safe (duplicates are dropped).</td></tr>
+</table>
+
+<h2 id="xapp">5. Point the xApp at PENM</h2>
+<p>Replace the temporary proxy URL <code>http://127.0.0.1:5000/alerts</code> in the xApp with:</p>
+<pre>http://&lt;penm-host&gt;:5555/v1/ingest/alerts</pre>
+<ul>
+  <li><code>&lt;penm-host&gt;</code> is the address the <strong>xApp</strong> can reach. If the xApp runs in a container or a Kubernetes pod, <code>localhost</code> means the pod itself: use the PENM host's IP or DNS name.</li>
+  <li>Keep sending one object per request, or batch them; both work.</li>
+  <li>Open TCP 5555 in any firewall between the two: <code>curl -s -o /dev/null -w "%{http_code}\n" http://&lt;penm-host&gt;:5555/apidocs/</code> from the xApp's host should print <code>200</code>.</li>
+</ul>
+
+<h2 id="test">6. Test it</h2>
+<h3 id="curl">With curl</h3>
+<p>Run these on the PENM host (or replace <code>localhost</code>). Each prints PENM's answer.</p>
+<pre># One record
+curl -s -X POST http://localhost:5555/v1/ingest/alerts -H 'Content-Type: application/json' \
+  -d '{"session_id":"xtrust-gnb-01","timestamp":"'"$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"'",
+       "event":"jamming_detected","jamming_class":"constant","confidence":0.95,"jammed_slot_ratio":1.0}'
+# -&gt; {"duplicates":0,"received":1,"status":"ok","stored":1}
+
+# The same request again: a duplicate
+# -&gt; {"duplicates":1,"received":1,"status":"ok","stored":0}
+
+# An array with one invalid record
+curl -s -X POST http://localhost:5555/v1/ingest/alerts -H 'Content-Type: application/json' -d '[
+  {"session_id":"xtrust-gnb-01","timestamp":"2026-12-14T10:42:20.511Z","event":"status","jamming_class":"constant","confidence":0.94,"jammed_slot_ratio":1.0},
+  {"session_id":"xtrust-gnb-01","timestamp":"2026-12-14T10:42:21.511","event":"status","jamming_class":"constant","confidence":0.94,"jammed_slot_ratio":1.0}]'
+# -&gt; stored 1; rejected index 1: "timestamp must be ISO-8601 with a time zone, ..."
+
+# JSON lines: the whole sample file in one request
+curl -s -X POST http://localhost:5555/v1/ingest/alerts -H 'Content-Type: application/x-ndjson' \
+  --data-binary @xtrust_alerts_received.jsonl
+# -&gt; {"duplicates":0,"received":94,"status":"ok","stored":94}</pre>
+
+<h3 id="replay">With the replay script</h3>
+<p><code>replay_alerts.py</code> sends a JSON-lines file the way the xApp does: one record per request at the file's own pace (about one per second).</p>
+<pre>python3 replay_alerts.py --now                       # the sample, timestamps set to the send time
+python3 replay_alerts.py --now --speed 10            # ten times faster
+python3 replay_alerts.py --speed 0 --batch 50        # as fast as possible, 50 records per request
+python3 replay_alerts.py --url http://&lt;penm-host&gt;:5555/v1/ingest/alerts --file my_alerts.jsonl</pre>
+<table>
+  <tr><th>Option</th><th>Meaning</th></tr>
+  <tr><td><code>--url</code></td><td>Endpoint (default <code>http://localhost:5555/v1/ingest/alerts</code>)</td></tr>
+  <tr><td><code>--file</code></td><td>JSON-lines file (default: the sample next to the script)</td></tr>
+  <tr><td><code>--now</code></td><td>Replace each timestamp with the time it is sent, so the alerts appear in the UI's default "last hour" view and a second run is not dropped as duplicates. Without it the original times are kept.</td></tr>
+  <tr><td><code>--speed</code></td><td><code>1</code> = original pace (default), <code>10</code> = ten times faster, <code>0</code> = no waiting</td></tr>
+  <tr><td><code>--batch</code>, <code>--jsonl</code></td><td>Records per request (default 1); send batches as JSON lines instead of an array</td></tr>
+  <tr><td><code>--token</code></td><td><code>Authorization: Bearer</code> value, only when <code>ALERTS_TOKEN</code> is set (default: the <code>ALERTS_TOKEN</code> environment variable)</td></tr>
+</table>
+<p>It prints one line per request and a summary; the exit status is 1 if any request failed.</p>
+<pre>[  74] 2026-12-15T09:12:41.003Z jamming_detected constant -&gt; 200 stored=1 duplicates=0
+...
+Done: stored 94, duplicates 0, rejected 0, failed requests 0</pre>
+
+<h3 id="check">Check the result</h3>
+<ol class="steps">
+  <li><p><strong>In the UI</strong>: <em>Continuous Monitoring</em>, panel <em>Jamming Alerts (SNT xApp)</em>. While <em>Live Mode</em> is on, new alerts appear as they arrive. It shows, per <code>session_id</code>, the current class (red chip while jamming), confidence, jammed-slot ratio and since when; a chart of the ratio and confidence over the selected timeframe with the events marked; and a table of the events. For alerts outside the timeframe, change <em>Start Time</em> / <em>End Time</em> and press <em>Apply</em>. <em>CSV</em> downloads the timeframe.</p></li>
+  <li><p><strong>Through the API</strong> (needs a login token):</p>
+<pre>TOKEN=$(curl -s -X POST http://localhost:5555/auth/login -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"&lt;ADMIN_PASSWORD&gt;"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
+
+# Current state per session
+curl -s http://localhost:5555/v1/alerts/state -H "Authorization: Bearer $TOKEN"
+# Events only (no status lines), all time
+curl -s "http://localhost:5555/v1/alerts?events=jamming_detected,type_changed,cleared" -H "Authorization: Bearer $TOKEN"
+# Everything from the last hour as CSV
+curl -s "http://localhost:5555/v1/alerts?start_time=$(( $(date +%s) - 3600 ))&amp;format=csv" -H "Authorization: Bearer $TOKEN"</pre>
+  <p><code>GET /v1/alerts</code> takes <code>start_time</code> / <code>end_time</code> (Unix seconds, default: all time until now; it filters on the xApp's timestamp), <code>session_id</code>, <code>events</code>, <code>limit</code> (default 1000, max 10000) and <code>format</code> (<code>json</code> or <code>csv</code>). Times in the answers are Unix seconds; <code>timestamp_iso</code> repeats the xApp's time and <code>received_at</code> is when PENM received the record.</p></li>
+  <li><p><strong>The WP5 notices</strong> (alerts for R13), one per <code>jamming_detected</code>, <code>type_changed</code> and <code>cleared</code>; the sample gives four:</p>
+<pre>docker exec penm_backend tail -n 4 /app/results/wp5_notices.log</pre>
+<pre>{"ts": ..., "note": "PENM::Jamming_Detected", "msg": "Jamming detected on xtrust-gnb-01: class constant,
+ confidence 0.95, jammed slot ratio 1.00 (xApp time 2026-12-14T10:42:19.511Z)", "sub": "xtrust-gnb-01", ...}</pre></li>
+</ol>
+
+<h2 id="sensor">7. Optional: the capture sensor</h2>
+<p>Not needed for the alerts. The sensor captures the host's own traffic for PENM's other monitoring features (flow statistics, live roles, packet captures). It uses the host network and needs the <code>NET_ADMIN</code> and <code>NET_RAW</code> capabilities.</p>
+<pre># in .env: SENSOR_INTERFACE=&lt;interface, see: ip -br addr&gt;  (default: any)
+#          SNAPSHOT_ENABLED=true
+docker compose --profile sensor up -d</pre>
+
+<h2 id="trouble">8. Troubleshooting</h2>
+<table>
+  <tr><th>Symptom</th><th>Cause and fix</th></tr>
+  <tr><td><code>docker compose up</code>: "set DB_PASSWORD in .env" (or another name)</td><td><code>.env</code> is missing or the value is empty; see step 3.2. Run the command in the folder that holds <code>docker-compose.yml</code> and <code>.env</code>.</td></tr>
+  <tr><td>"pull access denied for penm-backend"</td><td>The images are not loaded: <code>gunzip -c penm-images.tar.gz | docker load</code>.</td></tr>
+  <tr><td>Port 80 or 5555 "address already in use"</td><td>Another service uses it. Stop it, or change the left side of <code>ports:</code> in <code>docker-compose.yml</code> (the UI only works on 80 and 5555 as built).</td></tr>
+  <tr><td>xApp: "connection refused" or timeout</td><td>Wrong host (<code>localhost</code> inside a container), backend not running (<code>docker compose ps</code>), or a firewall on 5555.</td></tr>
+  <tr><td>400 "timestamp must be ISO-8601 with a time zone"</td><td>Add <code>Z</code> (UTC) or an offset to the timestamp.</td></tr>
+  <tr><td>400 "The body is not valid JSON"</td><td>Check quoting; for several records use an array or one object per line.</td></tr>
+  <tr><td>400 "Too many records in one request"</td><td>Send at most 1000 records per request (or raise <code>ALERTS_MAX_RECORDS</code>).</td></tr>
+  <tr><td>401 Unauthorized</td><td><code>ALERTS_TOKEN</code> is set in <code>.env</code>: send <code>Authorization: Bearer &lt;it&gt;</code>, or empty it and run <code>docker compose up -d backend</code>.</td></tr>
+  <tr><td>413</td><td>Body over 1 MB: send smaller batches.</td></tr>
+  <tr><td>429</td><td>Over 300 requests per minute from one IP: batch records, or raise <code>ALERTS_RATE_LIMIT</code> (e.g. <code>600 per minute</code>).</td></tr>
+  <tr><td>500</td><td>See <code>docker compose logs backend --tail 100</code> and send us the output with <code>VERSION.txt</code>.</td></tr>
+  <tr><td>200 with <code>"stored": 0, "duplicates": n</code></td><td>Those records were already sent. Use <code>--now</code> with the replay script to send fresh ones.</td></tr>
+  <tr><td>Stored, but not in the UI chart</td><td>Their timestamps are outside the selected timeframe (the sample is from 14 December 2026): change <em>Start Time</em> / <em>End Time</em> and press <em>Apply</em>, or replay with <code>--now</code>.</td></tr>
+  <tr><td>UI does not load or cannot log in</td><td>Open it as <code>http://localhost</code> on the PENM host (or through the SSH tunnel in §2); the UI always calls the API at <code>http://localhost:5555</code>, which in a browser on another machine is that machine.</td></tr>
+</table>
+
+<h2 id="remove">9. Stop and remove</h2>
+<pre>docker compose stop                 # stop, keep the data
+docker compose start                # start again
+docker compose down                 # remove the containers, keep the data
+docker compose down -v              # remove the containers and all stored data
+docker image rm penm-backend:snt penm-frontend:snt penm-sensor:snt</pre>
+
+<h2 id="feedback">10. What we would like to hear back</h2>
+<ul>
+  <li>The final URL and network path the xApp will use, and whether it will keep one record per request or batch them.</li>
+  <li>Whether the xApp can send <code>Authorization: Bearer &lt;token&gt;</code>, so we can turn authentication on after the test.</li>
+  <li>Any <code>event</code> or <code>jamming_class</code> values beyond the ones in §4, and whether <code>without</code> always means "no jamming".</li>
+  <li>Problems you hit, with the command, PENM's answer and <code>VERSION.txt</code>.</li>
+</ul>
+
+<footer class="doc-foot">Part of the PENM documentation. Endpoint reference also in the API at <code>/apidocs</code> (section <em>Jamming Alerts</em>). Updated 15 December 2026.</footer>
+</main>
+</div>
+</body>
+</html>

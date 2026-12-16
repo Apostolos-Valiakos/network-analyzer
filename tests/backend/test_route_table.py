@@ -98,3 +98,30 @@ def test_swagger_declares_the_token_for_every_protected_route(app, client):
                 if not operation.get("security"):
                     missing.append(f"{method.upper()} {path}")
     assert missing == []
+
+
+def _takes_sensor_token(operation):
+    """Sensor routes (/v1/ingest/*) take X-Internal-Token, documented as a header."""
+    return any(p.get("in") == "header" and p.get("name") == "X-Internal-Token"
+               for p in operation.get("parameters", []))
+
+
+def test_every_route_has_swagger_docs(app, client):
+    """CLAUDE.md: every route has a server/docs/<name>.yml, and a route that
+    needs a login says so (security: Bearer, or the sensor's X-Internal-Token
+    header), or Swagger UI sends no token."""
+    spec = client.get("/apispec_1.json").get_json()
+    missing, no_security = [], []
+    for rule in app.url_map.iter_rules():
+        if rule.endpoint in _INTERNAL_ENDPOINTS or rule.endpoint.startswith("flasgger."):
+            continue
+        path = re.sub(r"<(?:[a-z]+:)?([a-z_]+)>", r"{\1}", rule.rule)
+        for method in sorted(m for m in rule.methods if m in _NO_LOGIN_METHODS):
+            operation = spec["paths"].get(path, {}).get(method.lower())
+            if operation is None:
+                missing.append(f"{method} {rule.rule}")
+            elif client.open(_concrete(rule.rule), method=method).status_code == 401 \
+                    and not operation.get("security") and not _takes_sensor_token(operation):
+                no_security.append(f"{method} {rule.rule}")
+    assert missing == []
+    assert no_security == []

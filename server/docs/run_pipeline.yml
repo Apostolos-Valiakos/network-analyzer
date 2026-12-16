@@ -109,6 +109,62 @@ responses:
               role: "NEAR_RT_RIC"
               confidence: 0.95
               reasoning: "E2AP control-plane traffic observed as the RIC side of the association (SCTP dst 36422)."
+        signalling:
+          type: object
+          description: >
+            The 5G signalling report (omitted, with a warning, when it could
+            not be computed). "totals" (messages, failures, procedures, ues,
+            sbi_requests); "messages" (protocol NGAP / NAS-5GS / E2AP / PFCP /
+            GTPv2 / SBI, message, count, failures, first, last); "pairs" (the
+            same per src -> dst and protocol, with a count per message);
+            "sbi" (service, method, templated path without identifiers,
+            count, failures, statuses); "procedure_summary" and "procedures"
+            (UE Registration, Authentication, Security Mode, PDU Session
+            Establishment, NG Setup, E2 Setup, PFCP Association Setup and
+            Session Establishment / Modification / Deletion; result success,
+            reject, failure, incomplete or unknown when the answer was
+            ciphered; start, duration_ms, cause); "failures" (NAS rejects,
+            NGAP/E2AP unsuccessful outcomes, NGAP Error Indication, PFCP cause
+            not accepted, SBI 4xx/5xx); "ues" (one timeline per NGAP UE
+            context: label, gnb, amf, ran_ue_ngap_id, amf_ue_ngap_id, imsi
+            when known, messages with direction UL/DL, NGAP and NAS names);
+            "truncated". Lists are capped (50 UEs x 200 messages, 50 failures,
+            50 procedures); totals stay exact and a warning says what was cut.
+            Times are Unix epoch seconds. Holds subscriber identifiers (imsi).
+        applications:
+          type: object
+          description: >
+            Application identification (omitted, with a warning, when it could
+            not be computed). "totals" (frames, bytes, flows, identified_flows,
+            ue_flows, ipv6_frames, other_frames; IPv4 only); "categories"
+            (category, flows, packets, bytes, ue_flows, ue_bytes, ips);
+            "applications" (application, category, flows, packets, bytes, ips,
+            first, last, identified_by: protocol / server name / http host /
+            dns / port / none); "ips" (per IP its applications, or for a UE
+            only its categories); "flows" (protocol, client, server, ports,
+            application, category, bytes, packets, first, duration_s,
+            server_name); "truncated". UE traffic (inside GTP-U, or an IP with
+            role UE) keeps only its category: no application, server name or
+            server address. At most 50 IPs and 50 flows (the largest); totals
+            stay exact and a warning says what was cut. Rules:
+            server/app_rules.json, plus APP_RULES_FILE if set.
+        findings:
+          type: object
+          description: >
+            Security findings from the decoded signalling (omitted, with a
+            warning, when they could not be computed). One finding per rule and
+            target: rule, severity (high / medium / low), title, explanation,
+            target (a UE: ue label, gnb, amf, imsi when known; or an IP pair:
+            src, dst, plus src_role for sbi_from_non_nf), count, first, last,
+            evidence (up to 5 example messages with times; SBI paths templated)
+            and details. Rules: nas_null_integrity, imsi_in_clear,
+            sbi_from_non_nf (loopback callers excluded) [high];
+            nas_null_ciphering, identity_in_clear, sbi_subscriber_id,
+            sbi_refused, authentication_failures (3 or more per UE),
+            sbi_cleartext [medium]; setup_failure, ngap_error_indications (10
+            or more per gNB-AMF link) [low]. "totals" (findings, by_severity,
+            by_rule) count all findings; "findings" lists the 50 most severe;
+            "truncated".
         ip_role_details:
           type: object
           description: Same content as "ip_roles" above (pre-merge source field from the pipeline).

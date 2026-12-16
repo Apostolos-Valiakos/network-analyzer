@@ -1,0 +1,64 @@
+tags:
+  - Authentication
+summary: Create a user (admin only)
+description: Creates a user account. Only an admin can create users.
+consumes:
+  - application/json
+produces:
+  - application/json
+security:
+  - Bearer: []
+parameters:
+  - in: body
+    name: body
+    required: true
+    schema:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+          format: password
+          description: At least 8 characters.
+        is_admin:
+          type: boolean
+          default: false
+responses:
+  201:
+    description: User created.
+    schema:
+      type: object
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        is_admin:
+          type: boolean
+  400:
+    description: username or password missing, or the password is shorter than 8 characters.
+    schema:
+      type: object
+      properties:
+        error:
+          type: string
+  401:
+    description: Missing, invalid or expired token.
+  403:
+    description: The caller is not an admin.
+    schema:
+      type: object
+      properties:
+        error:
+          type: string
+  409:
+    description: The username already exists.
+    schema:
+      type: object
+      properties:
+        error:
+          type: string

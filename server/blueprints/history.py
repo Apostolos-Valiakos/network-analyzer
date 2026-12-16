@@ -3,6 +3,7 @@ import logging
 import os
 from pathlib import Path
 
+from flasgger import swag_from
 from flask import Blueprint, jsonify
 from flask_jwt_extended import jwt_required
 
@@ -13,7 +14,7 @@ from analysis_service import LEGACY_CACHE_SUFFIXES, analysis_error_response, run
 from extensions import limiter
 from models import db, ClusterResult, IpRole, PcapFile
 from packet_table import CACHE_SUFFIX as PACKET_CACHE_SUFFIX
-from settings import CLUSTERING_OUTPUT_DIR
+from settings import CLUSTERING_OUTPUT_DIR, doc
 
 logger = logging.getLogger(__name__)
 
@@ -57,18 +58,21 @@ def _history_for_source(source):
 
 @bp.route("/v1/history/pcaps", methods=["GET"])
 @jwt_required()
+@swag_from(doc("history_pcaps.yml"))
 def history_pcaps():
     return _history_for_source("upload")
 
 
 @bp.route("/v1/history/generated", methods=["GET"])
 @jwt_required()
+@swag_from(doc("history_generated.yml"))
 def history_generated():
     return _history_for_source("generated")
 
 
 @bp.route("/v1/history/clusters", methods=["GET"])
 @jwt_required()
+@swag_from(doc("history_clusters.yml"))
 def history_clusters():
     uid = current_user_id()
     q = ClusterResult.query
@@ -80,6 +84,7 @@ def history_clusters():
 
 @bp.route("/v1/history/pcap/<pcap_id>/result", methods=["GET"])
 @jwt_required()
+@swag_from(doc("history_pcap_result.yml"))
 def get_pcap_history_result(pcap_id):
     record, err = record_for_user(PcapFile, pcap_id)
     if err:
@@ -121,6 +126,7 @@ def _role_details_with_pods(record, warnings):
 
 @bp.route("/v1/history/cluster/<int:cluster_id>/result", methods=["GET"])
 @jwt_required()
+@swag_from(doc("history_cluster_result.yml"))
 def get_cluster_history_result(cluster_id):
     record, err = record_for_user(ClusterResult, cluster_id)
     if err:
@@ -133,6 +139,7 @@ def get_cluster_history_result(cluster_id):
 @bp.route("/v1/history/pcap/<pcap_id>/reanalyze", methods=["POST"])
 @jwt_required()
 @limiter.limit("5 per minute")
+@swag_from(doc("reanalyze_pcap.yml"))
 def reanalyze_pcap(pcap_id):
     record, err = record_for_user(PcapFile, pcap_id)
     if err:
@@ -154,6 +161,7 @@ def reanalyze_pcap(pcap_id):
 
 @bp.route("/v1/history/pcap/<pcap_id>", methods=["DELETE"])
 @jwt_required()
+@swag_from(doc("delete_history_pcap.yml"))
 def delete_history_pcap(pcap_id):
     record, err = record_for_user(PcapFile, pcap_id)
     if err:
@@ -179,6 +187,7 @@ def delete_history_pcap(pcap_id):
 
 @bp.route("/v1/history/cluster/<int:cluster_id>", methods=["DELETE"])
 @jwt_required()
+@swag_from(doc("delete_history_cluster.yml"))
 def delete_history_cluster(cluster_id):
     record, err = record_for_user(ClusterResult, cluster_id)
     if err:

@@ -1,0 +1,28 @@
+tags:
+  - Active Probing
+summary: Profile, then Scan (list jobs)
+description: >
+  The caller's 50 newest profile-scan jobs (an admin sees everyone's),
+  newest first, without the full result: each has the fields of GET
+  /v1/profile-scan/{job_id} except "result", plus the result's "summary"
+  once completed.
+produces:
+  - application/json
+security:
+  - Bearer: []
+responses:
+  200:
+    description: List of jobs.
+    schema:
+      type: array
+      items:
+        type: object
+        properties:
+          job_id: {type: string}
+          status: {type: string}
+          source: {type: string}
+          profile: {type: string}
+          created_at: {type: string, format: date-time}
+          summary: {type: object}
+  401:
+    description: Missing or invalid JWT.

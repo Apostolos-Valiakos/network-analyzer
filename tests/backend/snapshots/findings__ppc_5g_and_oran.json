@@ -1,0 +1,27 @@
+{
+  "data": {
+    "report": {
+      "findings": [],
+      "totals": {
+        "by_rule": {},
+        "by_severity": {
+          "high": 0,
+          "low": 0,
+          "medium": 0
+        },
+        "findings": 0
+      },
+      "truncated": false,
+      "version": 1
+    },
+    "warnings": []
+  },
+  "recorded_with": {
+    "tshark": "5.0"
+  },
+  "same_output_with": [
+    {
+      "tshark": "4.4"
+    }
+  ]
+}

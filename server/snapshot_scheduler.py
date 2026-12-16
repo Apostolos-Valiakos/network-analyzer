@@ -1,7 +1,7 @@
 """
 Periodic role snapshots of the live network.
 
-Every SNAPSHOT_INTERVAL_SECONDS (default 300) a background thread:
+Every SNAPSHOT_INTERVAL_SECONDS (default 60, at least 60) a background thread:
   1. fetches the last interval of traffic from the sensor (/get-pcap slice),
   2. saves it as RESULTS_OUTPUT_DIR/latest_snapshot.pcap (atomically, trimmed),
      which POST /v1/analyze_live analyses on demand,
@@ -34,7 +34,7 @@ _start_lock = threading.Lock()
 
 
 def interval_seconds() -> int:
-    return max(60, int(os.getenv("SNAPSHOT_INTERVAL_SECONDS", "300")))
+    return settings.snapshot_interval_seconds()
 
 
 def retention_seconds() -> int:
@@ -126,8 +126,15 @@ def run_role_snapshot(app) -> None:
 
 def _loop(app, stop: threading.Event) -> None:
     while not stop.is_set():
+        started = time.monotonic()
         run_role_snapshot(app)
-        stop.wait(interval_seconds())
+        took = time.monotonic() - started
+        interval = interval_seconds()
+        if took > interval:
+            # The next slice starts late, so its window skips part of the
+            # traffic: raise SNAPSHOT_INTERVAL_SECONDS if this repeats.
+            logger.warning("Role snapshot took %.0f s, longer than the %d s interval", took, interval)
+        stop.wait(max(0.0, interval - took))
 
 
 def start_scheduler(app, stop: threading.Event = None):

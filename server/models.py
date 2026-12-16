@@ -97,36 +97,9 @@ class RoleSnapshot(db.Model):
     role = db.Column(db.String(100))
     confidence = db.Column(db.Float, default=0.0)
     reasoning = db.Column(db.Text)
-    # "pcap": snapshot_scheduler (role engine on the sensor's last slice);
-    # "dpi": live_roles (the sensor's live DPI windows).
+    # "pcap": snapshot_scheduler (role engine on the sensor's last slice), the
+    # only source since the sensor's live DPI was removed (migration 0005).
     source = db.Column(db.String(10), nullable=False, default="pcap", server_default="pcap")
-
-
-class DpiEvidenceWindow(db.Model):
-    """One window of stage-1 role evidence from the sensor's dpi_agent
-    (role_evidence.PcapObservations.to_dict()), kept for the retention period."""
-
-    __tablename__ = "dpi_evidence_windows"
-    id = db.Column(db.Integer, primary_key=True)
-    # Chosen by the agent; a re-sent window is recognised and ignored.
-    window_id = db.Column(db.String(64), unique=True, nullable=False)
-    window_start = db.Column(db.DateTime, nullable=False)
-    window_end = db.Column(db.DateTime, nullable=False, index=True)
-    received_at = db.Column(db.DateTime, nullable=False)
-    payload = db.Column(db.JSON, nullable=False)
-
-
-class DpiIdentity(db.Model):
-    """An identity an IP stated about itself in live traffic (NRF profile
-    type, NG/E2 Setup name, PFCP Node ID). Setup messages are rare, so these
-    are kept longer than the rolling evidence window."""
-
-    __tablename__ = "dpi_identities"
-    ip = db.Column(db.String(45), primary_key=True)
-    kind = db.Column(db.String(20), primary_key=True)
-    value = db.Column(db.String(160), primary_key=True)
-    first_seen = db.Column(db.DateTime, nullable=False)
-    last_seen = db.Column(db.DateTime, nullable=False, index=True)
 
 
 class PodIpSighting(db.Model):
@@ -181,6 +154,43 @@ class HubbleFlow(db.Model):
     src_pod = db.Column(db.String(507), nullable=False)  # "namespace/pod" or ""
     dst_pod = db.Column(db.String(507), nullable=False)
     count = db.Column(db.Integer, nullable=False)
+
+
+class ProfileScanJob(db.Model):
+    """A profile-then-scan job (profile_scan.py): find the roles of a capture
+    or of the live network, then Nmap-scan the IPs that have one."""
+
+    __tablename__ = "profile_scan_jobs"
+    id = db.Column(db.String(36), primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    # pending -> profiling -> scanning -> completed | failed
+    status = db.Column(db.String(16), nullable=False)
+    source = db.Column(db.String(8), nullable=False)  # "pcap" | "live"
+    pcap_id = db.Column(db.String(36))
+    profile = db.Column(db.String(8), nullable=False)  # nmap profile: fast | deep | vuln
+    request = db.Column(db.JSON)  # the filters the job was started with
+    targets = db.Column(db.JSON)  # IPs sent to Nmap
+    result = db.Column(db.JSON)   # the unified per-IP result, once completed
+    warnings = db.Column(db.JSON)
+    error = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, nullable=False)
+    updated_at = db.Column(db.DateTime, nullable=False)
+
+
+class JammingAlert(db.Model):
+    """One jamming status or event line from SNT's xApp (POST
+    /v1/ingest/alerts, jamming_alerts.py). A TimescaleDB hypertable on ts when
+    TimescaleDB is installed. A resent record (same ts, session and event) is
+    stored once."""
+
+    __tablename__ = "jamming_alerts"
+    ts = db.Column(db.DateTime, primary_key=True, nullable=False)  # the xApp's timestamp
+    session_id = db.Column(db.String(128), primary_key=True, nullable=False)
+    event = db.Column(db.String(64), primary_key=True, nullable=False)
+    jamming_class = db.Column(db.String(64), nullable=False)
+    confidence = db.Column(db.Float, nullable=False)
+    jammed_slot_ratio = db.Column(db.Float, nullable=False)
+    received_at = db.Column(db.DateTime, nullable=False, index=True)  # PENM's clock
 
 
 # ==========================================

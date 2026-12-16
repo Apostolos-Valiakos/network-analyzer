@@ -1,0 +1,63 @@
+tags:
+  - History
+summary: Stored analysis result of a capture
+description: >
+  The result stored when the capture was analysed (upload or POST
+  /v1/history/pcap/{pcap_id}/reanalyze): total_packets, graph, roles, and in
+  results from newer versions signalling, applications and findings (re-analyse
+  an older capture to get them). When Kubernetes pods are known for the
+  capture's time, role_details (role, confidence, reasoning and the pod per IP)
+  is added.
+produces:
+  - application/json
+security:
+  - Bearer: []
+parameters:
+  - in: path
+    name: pcap_id
+    type: string
+    required: true
+    description: Id of the capture (GET /v1/history/pcaps).
+responses:
+  200:
+    description: The stored result.
+    schema:
+      type: object
+      properties:
+        total_packets:
+          type: integer
+        graph:
+          type: object
+        roles:
+          type: object
+          description: IP -> role.
+        role_details:
+          type: object
+          description: Only when Kubernetes pods are known for the capture.
+        signalling:
+          type: object
+        applications:
+          type: object
+        findings:
+          type: object
+        warnings:
+          type: array
+          description: Only present when part of the result could not be built (e.g. the pods).
+          items:
+            type: string
+  401:
+    description: Missing, invalid or expired token.
+  403:
+    description: The capture belongs to another user.
+    schema:
+      type: object
+      properties:
+        error:
+          type: string
+  404:
+    description: No such capture, or no result stored for it.
+    schema:
+      type: object
+      properties:
+        error:
+          type: string

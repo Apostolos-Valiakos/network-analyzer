@@ -97,6 +97,14 @@ responses:
         msg:
           type: string
           example: "Missing Authorization Header"
+  409:
+    description: A profile-scan job (POST /v1/profile-scan) is running; the sensor keeps one scan result, so a manual scan would overwrite the job's.
+    schema:
+      type: object
+      properties:
+        error:
+          type: string
+          example: "A profile-scan job is running; try again when it has finished."
   429:
     description: Rate limit exceeded — more than 5 requests per minute.
     schema:

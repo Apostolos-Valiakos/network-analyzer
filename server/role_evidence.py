@@ -1,11 +1,10 @@
 """
 Per-IP evidence for the role engine: what one tshark field line says about
-the IPs in it, collected without Flask or the database so the same code runs
-in the backend (role_engine, over a capture's packet table) and at the sensor
-(dpi_agent, over live tshark output).
+the IPs in it, collected without Flask or the database. role_engine runs it
+over a capture's packet table.
 
-Stage 1 (_parse_line) only adds counters, so observations from separate
-windows can be serialized (to_dict / from_dict) and merged before stage 2
+Stage 1 (_parse_line) only adds counters, so observations of separate parts
+of the traffic can be serialized (to_dict / from_dict) and merged before stage 2
 (_infer_cross_ip), which needs the whole set at once. Observations are not
 merged or serialized after stage 2: its counters would be counted twice.
 See role_engine for the direction rules behind the counters.
@@ -17,8 +16,8 @@ from collections import Counter
 from dataclasses import dataclass, field, fields
 from typing import Any, Dict, List, Set
 
-# Version of the to_dict() layout. Bump it when a change would make an older
-# backend read newer sensor output wrongly (adding a counter does not:
+# Version of the to_dict() layout. Bump it when a change would make older
+# code read newer output wrongly (adding a counter does not:
 # from_dict ignores unknown counters and defaults missing ones).
 EVIDENCE_FORMAT = 1
 
@@ -69,13 +68,20 @@ class IpEvidence:
     ngap_ue_assoc: int = 0      # RAN-side packets carrying a RAN_UE_NGAP_ID
     e2_ric_side: int = 0        # E2AP endpoint owning SCTP 36421/36422
     e2_node_side: int = 0
+    # SCTP chunks of any kind (heartbeats, handshake, SACKs) on the NGAP or
+    # E2AP port. An idle association after its setup carries only heartbeats,
+    # so these show the roles when no NGAP/E2AP message is in the capture.
+    sctp_ngap_listener: int = 0  # owns SCTP 38412
+    sctp_ngap_peer: int = 0
+    sctp_e2_listener: int = 0    # owns SCTP 36421/36422
+    sctp_e2_peer: int = 0
     pfcp_smf_side: int = 0      # sender of CP-only / receiver of UP-only msgs
     pfcp_upf_side: int = 0
     pfcp_peer: int = 0          # heartbeat/association only — side unknown
     sbi_prefixes_served: Set[str] = field(default_factory=set)
     # sbi_client, gtpu_outer and total_pkts are not read by any rule yet. They
-    # stay in the evidence (and the DPI payload sent to /v1/ingest/dpi) for
-    # future rules and for evaluate_roles; removing them changes that format.
+    # stay in the evidence (and in to_dict) for future rules and for
+    # evaluate_roles; removing them changes that format.
     sbi_client: int = 0
     gtpu_outer: int = 0         # outer endpoint of GTP-U tunnels
     gtpu_ran_side: int = 0      # stage 2: GTP-U peer of a PFCP-confirmed UPF
@@ -154,12 +160,11 @@ class IpEvidence:
 
 @dataclass
 class PcapObservations:
-    """Everything collect_evidence() learned about one pcap (or, at the
-    sensor, about one window of live traffic)."""
+    """Everything collect_evidence() learned about one pcap."""
 
     evidence: Dict[str, IpEvidence] = field(default_factory=dict)
     # Packets per (outer_src, outer_dst, inner_src, inner_dst) GTP-U flow.
-    # A count rather than one entry per packet keeps live windows small.
+    # A count rather than one entry per packet keeps the observations small.
     gtpu_flows: Counter = field(default_factory=Counter)
     redis_clients: Set[str] = field(default_factory=set)
     e2t_clients: Set[str] = field(default_factory=set)
@@ -357,6 +362,16 @@ def _parse_line(line: str, obs: PcapObservations) -> None:
     sctp_dst = set(tokens(parts[4]))
     udp_ports = set(tokens(parts[5])) | set(tokens(parts[6]))
     tcp_dst = tokens(parts[7])
+
+    # --- SCTP associations on the NGAP / E2AP ports, any chunk ---
+    if NGAP_PORT in sctp_ports:
+        listener, peer = (dst_ev, src_ev) if NGAP_PORT in sctp_dst else (src_ev, dst_ev)
+        listener.sctp_ngap_listener += 1
+        peer.sctp_ngap_peer += 1
+    elif E2AP_PORTS & sctp_ports:
+        listener, peer = (dst_ev, src_ev) if (E2AP_PORTS & sctp_dst) else (src_ev, dst_ev)
+        listener.sctp_e2_listener += 1
+        peer.sctp_e2_peer += 1
 
     # --- NGAP: the owner of SCTP 38412 is the AMF ---
     # (NGAP also appears embedded in SBI multipart bodies over TCP; the

@@ -208,6 +208,24 @@
         "GET": 401
       }
     },
+    "/v1/alerts": {
+      "methods": [
+        "GET"
+      ],
+      "rate_limits": [],
+      "without_login": {
+        "GET": 401
+      }
+    },
+    "/v1/alerts/state": {
+      "methods": [
+        "GET"
+      ],
+      "rate_limits": [],
+      "without_login": {
+        "GET": 401
+      }
+    },
     "/v1/analyze_live": {
       "methods": [
         "POST"
@@ -293,15 +311,15 @@
         "GET": 401
       }
     },
-    "/v1/ingest/dpi": {
+    "/v1/ingest/alerts": {
       "methods": [
         "POST"
       ],
       "rate_limits": [
-        "exempt"
+        "300 per 1 minute"
       ],
       "without_login": {
-        "POST": 401
+        "POST": 400
       }
     },
     "/v1/ingest/hubble": {
@@ -363,6 +381,24 @@
       }
     },
     "/v1/network/statistics": {
+      "methods": [
+        "GET"
+      ],
+      "rate_limits": [],
+      "without_login": {
+        "GET": 401
+      }
+    },
+    "/v1/profile-scan": {
+      "methods": [
+        "GET"
+      ],
+      "rate_limits": [],
+      "without_login": {
+        "GET": 401
+      }
+    },
+    "/v1/profile-scan/<job_id>": {
       "methods": [
         "GET"
       ],

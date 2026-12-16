@@ -157,7 +157,7 @@ class TestLatestRolesRoute:
     def _snapshot(self, app, ts, ip="10.244.0.31", role="AMF"):
         with app.app_context():
             db.session.add(RoleSnapshot(ts=ts, ip_address=ip, role=role, confidence=0.8,
-                                        reasoning="NGAP", source="dpi"))
+                                        reasoning="NGAP", source="pcap"))
             db.session.commit()
 
     def test_json_rows_carry_the_pod(self, client, app, admin_headers):

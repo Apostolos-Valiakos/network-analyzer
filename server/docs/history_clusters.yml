@@ -1,0 +1,38 @@
+tags:
+  - History
+summary: Clustering runs
+description: >
+  Stored clustering results, newest first: one per capture (a new run on the
+  same capture replaces it). A user sees their own; an admin sees everyone's.
+produces:
+  - application/json
+security:
+  - Bearer: []
+responses:
+  200:
+    description: The clustering runs.
+    schema:
+      type: array
+      items:
+        type: object
+        properties:
+          id:
+            type: integer
+          filename:
+            type: string
+            description: Name of the result (cluster_<pcap_id>).
+          original_filename:
+            type: string
+            description: The capture that was clustered.
+          pcap_id:
+            type: integer
+          created_at:
+            type: string
+            description: Time of the latest run, ISO 8601, UTC.
+          has_result:
+            type: boolean
+          username:
+            type: string
+            description: Owner.
+  401:
+    description: Missing, invalid or expired token.

@@ -1,0 +1,55 @@
+tags:
+  - Authentication
+summary: Log in
+description: >
+  Exchanges a username and password for a JWT access token, valid for 8 hours.
+  Send it as "Authorization: Bearer <token>" on every other request (in Swagger
+  UI: Authorize, then enter "Bearer <token>").
+
+  Rate limit: 10 requests per minute per client address.
+consumes:
+  - application/json
+produces:
+  - application/json
+parameters:
+  - in: body
+    name: body
+    required: true
+    schema:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+          format: password
+responses:
+  200:
+    description: Logged in.
+    schema:
+      type: object
+      properties:
+        access_token:
+          type: string
+          description: JWT, valid for 8 hours.
+        is_admin:
+          type: boolean
+  400:
+    description: username or password missing.
+    schema:
+      type: object
+      properties:
+        error:
+          type: string
+  401:
+    description: Wrong username or password.
+    schema:
+      type: object
+      properties:
+        error:
+          type: string
+  429:
+    description: Too many login attempts (10 per minute).

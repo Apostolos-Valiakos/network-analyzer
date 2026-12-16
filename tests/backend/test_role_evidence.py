@@ -1,6 +1,6 @@
 """
 Tests for server/role_evidence.py: the evidence collector shared by the role
-engine and the sensor's live DPI agent. Serialization and merging must give
+engine. Serialization and merging must give
 exactly the roles a single pass over the same packets gives.
 """
 

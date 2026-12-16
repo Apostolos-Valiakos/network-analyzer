@@ -1,0 +1,134 @@
+tags:
+  - Jamming Alerts
+summary: Ingest Jamming Alerts from SNT's xApp
+description: >
+  Receives the jamming detector's status lines (about one per second per
+  gNB) and its events (jamming_detected, type_changed, cleared). The body is
+  one JSON object, a JSON array of objects, or JSON lines (one object per
+  line, any Content-Type).
+
+
+  Each record needs the six fields below. Values of event and jamming_class
+  are not restricted to a list; fields other than these six are ignored.
+  Valid records are stored even when others in the same request are not;
+  the response lists the rejected ones by their 0-based position. A record
+  already stored (same timestamp, session_id and event) is counted as a
+  duplicate and not stored again.
+
+
+  Stored alerts appear on the Continuous Monitoring page (live) and through
+  GET /v1/alerts. jamming_detected, type_changed and cleared also become
+  WP5 notices for R13. Rows older than ALERTS_RETENTION_HOURS (default 168,
+  by PENM's receive time) are deleted.
+
+
+  Authentication: none while the backend's ALERTS_TOKEN is unset. When it
+  is set, send "Authorization: Bearer <ALERTS_TOKEN>" (a shared token, not
+  a login JWT).
+
+
+  Limits: ALERTS_RATE_LIMIT requests per client IP (default 300 per
+  minute), ALERTS_MAX_BYTES per body (default 1048576) and
+  ALERTS_MAX_RECORDS per request (default 1000).
+consumes:
+  - application/json
+  - application/x-ndjson
+produces:
+  - application/json
+parameters:
+  - name: Authorization
+    in: header
+    type: string
+    required: false
+    description: >
+      "Bearer <ALERTS_TOKEN>", only when ALERTS_TOKEN is set on the backend.
+  - in: body
+    name: body
+    required: true
+    description: One alert object, or an array of them (or JSON lines).
+    schema:
+      type: object
+      required: [session_id, timestamp, event, jamming_class, confidence, jammed_slot_ratio]
+      properties:
+        session_id:
+          type: string
+          description: Source or node identifier, 1 to 128 printable characters.
+          example: "xtrust-gnb-01"
+        timestamp:
+          type: string
+          description: >
+            Event time, ISO-8601 with "Z" or an offset (converted to UTC). A
+            time without a zone is rejected.
+          example: "2026-12-14T10:42:19.511Z"
+        event:
+          type: string
+          description: status, jamming_detected, type_changed, cleared (others are accepted too). 1 to 64 characters.
+          example: "jamming_detected"
+        jamming_class:
+          type: string
+          description: without, constant, pilot, sweep (others are accepted too). 1 to 64 characters.
+          example: "constant"
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+          example: 0.95
+        jammed_slot_ratio:
+          type: number
+          minimum: 0
+          maximum: 1
+          example: 1.0
+responses:
+  200:
+    description: At least one record was valid. "rejected" is present only when some were not.
+    schema:
+      type: object
+      properties:
+        status: {type: string, example: "ok"}
+        received: {type: integer, description: Records in the request, example: 3}
+        stored: {type: integer, description: New records stored, example: 1}
+        duplicates: {type: integer, description: Records already stored (or repeated in the request), example: 1}
+        rejected:
+          type: array
+          items:
+            type: object
+            properties:
+              index: {type: integer, description: 0-based position in the request, example: 2}
+              error: {type: string, example: "confidence must be between 0 and 1"}
+  400:
+    description: >
+      The body is not JSON (or JSON lines), is empty, holds more than
+      ALERTS_MAX_RECORDS records, or no record is valid (then "rejected"
+      lists why). Nothing is stored.
+    schema:
+      type: object
+      properties:
+        error: {type: string, example: "No valid alert in the request"}
+        received: {type: integer}
+        rejected:
+          type: array
+          items:
+            type: object
+            properties:
+              index: {type: integer}
+              error: {type: string}
+  401:
+    description: ALERTS_TOKEN is set and the Authorization header is missing or wrong.
+    schema:
+      type: object
+      properties:
+        error: {type: string, example: "Unauthorized"}
+  413:
+    description: The body is larger than ALERTS_MAX_BYTES.
+    schema:
+      type: object
+      properties:
+        error: {type: string, example: "The body is larger than 1048576 bytes"}
+  429:
+    description: More than ALERTS_RATE_LIMIT requests from this client IP.
+  500:
+    description: Database error. Nothing from the request is stored.
+    schema:
+      type: object
+      properties:
+        error: {type: string, example: "Internal server error"}

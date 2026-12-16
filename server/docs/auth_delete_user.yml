@@ -1,0 +1,45 @@
+tags:
+  - Authentication
+summary: Delete a user (admin only)
+description: Deletes a user account. An admin cannot delete their own account.
+produces:
+  - application/json
+security:
+  - Bearer: []
+parameters:
+  - in: path
+    name: user_id
+    type: integer
+    required: true
+    description: Id of the user (GET /auth/users).
+responses:
+  200:
+    description: User deleted.
+    schema:
+      type: object
+      properties:
+        message:
+          type: string
+  400:
+    description: The caller tried to delete their own account.
+    schema:
+      type: object
+      properties:
+        error:
+          type: string
+  401:
+    description: Missing, invalid or expired token.
+  403:
+    description: The caller is not an admin.
+    schema:
+      type: object
+      properties:
+        error:
+          type: string
+  404:
+    description: No user with this id.
+    schema:
+      type: object
+      properties:
+        error:
+          type: string

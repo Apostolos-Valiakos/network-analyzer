@@ -139,6 +139,52 @@ def test_ue_analysis(capture, capture_copy, snapshot):
 
 
 @needs_tshark
+def test_signalling_report(capture, capture_copy, snapshot):
+    """The 5G signalling report: sample.pcap holds an NG Setup and one UE's
+    registration (ciphered after Security Mode); ppc_5g_and_oran.pcap an NG
+    Setup and two E2 Setup requests without answers."""
+    import signalling_report
+
+    report, warnings = signalling_report.build(capture_copy(capture))
+    snapshot.assert_match(
+        f"signalling__{_stem(capture)}",
+        {"report": report, "warnings": warnings},
+        tools={"tshark": tshark_version()},
+    )
+
+
+@needs_tshark
+def test_findings_report(capture, capture_copy, snapshot):
+    """Security findings with the roles of the same capture: sample.pcap's UE
+    sends a null-scheme SUCI and gets 5G-EA0; ppc_5g_and_oran.pcap has none."""
+    import findings_report
+    from role_engine import assess_pcap, roles_as_strings
+
+    path = capture_copy(capture)
+    report, warnings = findings_report.build(path, roles_as_strings(assess_pcap(path)))
+    snapshot.assert_match(
+        f"findings__{_stem(capture)}",
+        {"report": report, "warnings": warnings},
+        tools={"tshark": tshark_version()},
+    )
+
+
+@needs_tshark
+def test_applications_report(capture, capture_copy, snapshot):
+    """Application identification with the roles of the same capture."""
+    import applications_report
+    from role_engine import assess_pcap, roles_as_strings
+
+    path = capture_copy(capture)
+    report, warnings = applications_report.build(path, roles_as_strings(assess_pcap(path)))
+    snapshot.assert_match(
+        f"applications__{_stem(capture)}",
+        {"report": report, "warnings": warnings},
+        tools={"tshark": tshark_version()},
+    )
+
+
+@needs_tshark
 def test_role_pipeline_worker(capture, capture_copy, snapshot, app, fresh_db, tmp_path, monkeypatch):
     """The worker that /run_pipeline and /automated-analysis start in a child
     process, run in-process so the test sees exactly what it returns."""

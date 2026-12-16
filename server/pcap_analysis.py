@@ -39,6 +39,44 @@ def summarize_traffic(filepath):
     return {"total_packets": total_packets, "conversations": conversations}, None
 
 
+def capture_summary(filepath: str, top: int = 10) -> Dict[str, object]:
+    """Packets, bytes, time span, distinct IPv4/IPv6 addresses (outermost
+    header) and the most common protocols (tshark's Protocol column) of a
+    capture, for the Analyze page's summary."""
+    packets = size = 0
+    first = last = None
+    ips = set()
+    protocols: Dict[str, int] = {}
+    fields = ["frame.time_epoch", "frame.len", "ip.src", "ip.dst", "_ws.col.Protocol"]
+    for ts, length, src, dst, protocol in packet_table.columns(filepath, fields):
+        packets += 1
+        try:
+            size += int(length)
+        except ValueError:
+            pass
+        try:
+            t = float(ts)
+            first = t if first is None else min(first, t)
+            last = t if last is None else max(last, t)
+        except ValueError:
+            pass
+        for address in (src, dst):
+            if address:
+                ips.add(packet_table.first(address))
+        if protocol:
+            protocols[protocol] = protocols.get(protocol, 0) + 1
+    ranked = sorted(protocols.items(), key=lambda item: (-item[1], item[0]))[:top]
+    return {
+        "packets": packets,
+        "bytes": size,
+        "first_ts": first,
+        "last_ts": last,
+        "duration_seconds": round(last - first, 3) if first is not None else 0.0,
+        "ip_addresses": len(ips),
+        "top_protocols": [{"protocol": name, "packets": count} for name, count in ranked],
+    }
+
+
 def protocol_label(frame_protocols: str) -> str:
     """The protocol stack above the outer IPv4 header, from tshark's
     frame.protocols: "eth:ethertype:ip:sctp:ngap:ngap:nas-5gs" -> "sctp:ngap:nas-5gs".

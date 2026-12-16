@@ -33,6 +33,12 @@ def doc(filename: str) -> str:
     return os.path.join(SERVER_DIR, "docs", filename)
 
 
+def snapshot_interval_seconds() -> int:
+    """How often the backend takes a live snapshot of the sensor's traffic
+    (snapshot_scheduler), at least 60 s. Read on each call."""
+    return max(60, int(os.getenv("SNAPSHOT_INTERVAL_SECONDS", "60")))
+
+
 def sensor_url(path: str = "") -> str:
     """Base URL of the sensor's pcap_server.py, read on each call."""
     return os.getenv("SENSOR_URL", _DEFAULT_SENSOR_URL) + path

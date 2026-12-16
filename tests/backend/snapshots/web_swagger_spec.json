@@ -184,6 +184,321 @@
           ]
         }
       },
+      "/auth/login": {
+        "post": {
+          "consumes": [
+            "application/json"
+          ],
+          "description": "Exchanges a username and password for a JWT access token, valid for 8 hours. Send it as \"Authorization: Bearer <token>\" on every other request (in Swagger UI: Authorize, then enter \"Bearer <token>\").\nRate limit: 10 requests per minute per client address.\n",
+          "parameters": [
+            {
+              "in": "body",
+              "name": "body",
+              "required": true,
+              "schema": {
+                "properties": {
+                  "password": {
+                    "format": "password",
+                    "type": "string"
+                  },
+                  "username": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "username",
+                  "password"
+                ],
+                "type": "object"
+              }
+            }
+          ],
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "200": {
+              "description": "Logged in.",
+              "schema": {
+                "properties": {
+                  "access_token": {
+                    "description": "JWT, valid for 8 hours.",
+                    "type": "string"
+                  },
+                  "is_admin": {
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "400": {
+              "description": "username or password missing.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "401": {
+              "description": "Wrong username or password.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "429": {
+              "description": "Too many login attempts (10 per minute)."
+            }
+          },
+          "summary": "Log in",
+          "tags": [
+            "Authentication"
+          ]
+        }
+      },
+      "/auth/register": {
+        "post": {
+          "consumes": [
+            "application/json"
+          ],
+          "description": "Creates a user account. Only an admin can create users.",
+          "parameters": [
+            {
+              "in": "body",
+              "name": "body",
+              "required": true,
+              "schema": {
+                "properties": {
+                  "is_admin": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "password": {
+                    "description": "At least 8 characters.",
+                    "format": "password",
+                    "type": "string"
+                  },
+                  "username": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "username",
+                  "password"
+                ],
+                "type": "object"
+              }
+            }
+          ],
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "201": {
+              "description": "User created.",
+              "schema": {
+                "properties": {
+                  "id": {
+                    "type": "integer"
+                  },
+                  "is_admin": {
+                    "type": "boolean"
+                  },
+                  "username": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "400": {
+              "description": "username or password missing, or the password is shorter than 8 characters.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "401": {
+              "description": "Missing, invalid or expired token."
+            },
+            "403": {
+              "description": "The caller is not an admin.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "409": {
+              "description": "The username already exists.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Create a user (admin only)",
+          "tags": [
+            "Authentication"
+          ]
+        }
+      },
+      "/auth/users": {
+        "get": {
+          "description": "All user accounts, oldest first.",
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "200": {
+              "description": "The users.",
+              "schema": {
+                "items": {
+                  "properties": {
+                    "created_at": {
+                      "description": "ISO 8601, UTC.",
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "integer"
+                    },
+                    "is_admin": {
+                      "type": "boolean"
+                    },
+                    "username": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "401": {
+              "description": "Missing, invalid or expired token."
+            },
+            "403": {
+              "description": "The caller is not an admin.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "List users (admin only)",
+          "tags": [
+            "Authentication"
+          ]
+        }
+      },
+      "/auth/users/{user_id}": {
+        "delete": {
+          "description": "Deletes a user account. An admin cannot delete their own account.",
+          "parameters": [
+            {
+              "description": "Id of the user (GET /auth/users).",
+              "in": "path",
+              "name": "user_id",
+              "required": true,
+              "type": "integer"
+            }
+          ],
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "200": {
+              "description": "User deleted.",
+              "schema": {
+                "properties": {
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "400": {
+              "description": "The caller tried to delete their own account.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "401": {
+              "description": "Missing, invalid or expired token."
+            },
+            "403": {
+              "description": "The caller is not an admin.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "404": {
+              "description": "No user with this id.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Delete a user (admin only)",
+          "tags": [
+            "Authentication"
+          ]
+        }
+      },
       "/automated-analysis": {
         "post": {
           "consumes": [
@@ -228,6 +543,10 @@
                     },
                     "type": "object"
                   },
+                  "applications": {
+                    "description": "Application identification (omitted, with a warning, when it could not be computed). \"totals\" (frames, bytes, flows, identified_flows, ue_flows, ipv6_frames, other_frames; IPv4 only); \"categories\" (category, flows, packets, bytes, ue_flows, ue_bytes, ips); \"applications\" (application, category, flows, packets, bytes, ips, first, last, identified_by: protocol / server name / http host / dns / port / none); \"ips\" (per IP its applications, or for a UE only its categories); \"flows\" (protocol, client, server, ports, application, category, bytes, packets, first, duration_s, server_name); \"truncated\". UE traffic (inside GTP-U, or an IP with role UE) keeps only its category: no application, server name or server address. At most 50 IPs and 50 flows (the largest); totals stay exact and a warning says what was cut. Rules: server/app_rules.json, plus APP_RULES_FILE if set.\n",
+                    "type": "object"
+                  },
                   "csv": {
                     "description": "Relative URL to download the classified roles as CSV.",
                     "example": "/save_roles?file=20260101120000_capture&type=csv",
@@ -238,22 +557,92 @@
                     "example": "20260101120000_capture.pcap",
                     "type": "string"
                   },
+                  "findings": {
+                    "description": "Security findings from the decoded signalling (omitted, with a warning, when they could not be computed). One finding per rule and target: rule, severity (high / medium / low), title, explanation, target (a UE: ue label, gnb, amf, imsi when known; or an IP pair: src, dst, plus src_role for sbi_from_non_nf), count, first, last, evidence (up to 5 example messages with times; SBI paths templated) and details. Rules: nas_null_integrity, imsi_in_clear, sbi_from_non_nf (loopback callers excluded) [high]; nas_null_ciphering, identity_in_clear, sbi_subscriber_id, sbi_refused, authentication_failures (3 or more per UE), sbi_cleartext [medium]; setup_failure, ngap_error_indications (10 or more per gNB-AMF link) [low]. \"totals\" (findings, by_severity, by_rule) count all findings; \"findings\" lists the 50 most severe; \"truncated\".\n",
+                    "type": "object"
+                  },
                   "json": {
                     "description": "Relative URL to download the classified roles as JSON.",
                     "example": "/save_roles?file=20260101120000_capture&type=json",
                     "type": "string"
                   },
+                  "privacy_records": {
+                    "description": "Privacy records of the capture (as /privacy-records).",
+                    "items": {
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "role_details": {
+                    "additionalProperties": {
+                      "type": "object"
+                    },
+                    "description": "Map of IP address to {role, confidence, reasoning}, plus \"k8s\" (the pod behind the IP, as in GET /v1/network/roles/latest) when Hubble or the Kubernetes API knew the pods at the capture's time.\n",
+                    "type": "object"
+                  },
                   "roles": {
                     "additionalProperties": {
                       "type": "string"
                     },
-                    "description": "Map of IP address to its classified role string (plain string, not the {role, confidence, reasoning} object — use /run_pipeline if you need confidence/reasoning alongside the role).\n",
+                    "description": "Map of IP address to its classified role string (plain string; \"role_details\" has confidence and reasoning).\n",
                     "example": {
                       "10.0.0.1": "gNB",
                       "10.0.0.5": "AMF",
                       "10.244.0.77": "NEAR_RT_RIC"
                     },
                     "type": "object"
+                  },
+                  "signalling": {
+                    "description": "The 5G signalling report (omitted, with a warning, when it could not be computed). \"totals\" (messages, failures, procedures, ues, sbi_requests); \"messages\" (protocol NGAP / NAS-5GS / E2AP / PFCP / GTPv2 / SBI, message, count, failures, first, last); \"pairs\" (the same per src -> dst and protocol, with a count per message); \"sbi\" (service, method, templated path without identifiers, count, failures, statuses); \"procedure_summary\" and \"procedures\" (UE Registration, Authentication, Security Mode, PDU Session Establishment, NG Setup, E2 Setup, PFCP Association Setup and Session Establishment / Modification / Deletion; result success, reject, failure, incomplete or unknown when the answer was ciphered; start, duration_ms, cause); \"failures\" (NAS rejects, NGAP/E2AP unsuccessful outcomes, NGAP Error Indication, PFCP cause not accepted, SBI 4xx/5xx); \"ues\" (one timeline per NGAP UE context: label, gnb, amf, ran_ue_ngap_id, amf_ue_ngap_id, imsi when known, messages with direction UL/DL, NGAP and NAS names); \"truncated\". Lists are capped (50 UEs x 200 messages, 50 failures, 50 procedures); totals stay exact and a warning says what was cut. Times are Unix epoch seconds. Holds subscriber identifiers (imsi).\n",
+                    "type": "object"
+                  },
+                  "summary": {
+                    "description": "Omitted when it could not be computed (a warning says so).",
+                    "properties": {
+                      "bytes": {
+                        "type": "integer"
+                      },
+                      "duration_seconds": {
+                        "type": "number"
+                      },
+                      "first_ts": {
+                        "description": "First frame (Unix epoch seconds).",
+                        "type": "number"
+                      },
+                      "ip_addresses": {
+                        "description": "Distinct addresses (outermost IP header).",
+                        "type": "integer"
+                      },
+                      "last_ts": {
+                        "type": "number"
+                      },
+                      "packets": {
+                        "type": "integer"
+                      },
+                      "top_protocols": {
+                        "items": {
+                          "properties": {
+                            "packets": {
+                              "type": "integer"
+                            },
+                            "protocol": {
+                              "example": "NGAP",
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "ue_sessions": {
+                    "description": "UE identity records found (one per message): imsi, guti, suci fields, pdu_session_id, ue_ip_addr_ipv4, ip_src, ip_dst, frame_number. Holds subscriber identifiers.\n",
+                    "items": {
+                      "type": "object"
+                    },
+                    "type": "array"
                   },
                   "warnings": {
                     "description": "Only present when part of the work failed while the rest succeeded. User-readable messages; the rest of the response is still valid but may be incomplete.\n",
@@ -911,6 +1300,14 @@
               "description": "Pipeline executed successfully.",
               "schema": {
                 "properties": {
+                  "applications": {
+                    "description": "Application identification (omitted, with a warning, when it could not be computed). \"totals\" (frames, bytes, flows, identified_flows, ue_flows, ipv6_frames, other_frames; IPv4 only); \"categories\" (category, flows, packets, bytes, ue_flows, ue_bytes, ips); \"applications\" (application, category, flows, packets, bytes, ips, first, last, identified_by: protocol / server name / http host / dns / port / none); \"ips\" (per IP its applications, or for a UE only its categories); \"flows\" (protocol, client, server, ports, application, category, bytes, packets, first, duration_s, server_name); \"truncated\". UE traffic (inside GTP-U, or an IP with role UE) keeps only its category: no application, server name or server address. At most 50 IPs and 50 flows (the largest); totals stay exact and a warning says what was cut. Rules: server/app_rules.json, plus APP_RULES_FILE if set.\n",
+                    "type": "object"
+                  },
+                  "findings": {
+                    "description": "Security findings from the decoded signalling (omitted, with a warning, when they could not be computed). One finding per rule and target: rule, severity (high / medium / low), title, explanation, target (a UE: ue label, gnb, amf, imsi when known; or an IP pair: src, dst, plus src_role for sbi_from_non_nf), count, first, last, evidence (up to 5 example messages with times; SBI paths templated) and details. Rules: nas_null_integrity, imsi_in_clear, sbi_from_non_nf (loopback callers excluded) [high]; nas_null_ciphering, identity_in_clear, sbi_subscriber_id, sbi_refused, authentication_failures (3 or more per UE), sbi_cleartext [medium]; setup_failure, ngap_error_indications (10 or more per gNB-AMF link) [low]. \"totals\" (findings, by_severity, by_rule) count all findings; \"findings\" lists the 50 most severe; \"truncated\".\n",
+                    "type": "object"
+                  },
                   "ip_role_details": {
                     "description": "Same content as \"ip_roles\" above (pre-merge source field from the pipeline).",
                     "type": "object"
@@ -982,6 +1379,10 @@
                       "type": "object"
                     },
                     "type": "array"
+                  },
+                  "signalling": {
+                    "description": "The 5G signalling report (omitted, with a warning, when it could not be computed). \"totals\" (messages, failures, procedures, ues, sbi_requests); \"messages\" (protocol NGAP / NAS-5GS / E2AP / PFCP / GTPv2 / SBI, message, count, failures, first, last); \"pairs\" (the same per src -> dst and protocol, with a count per message); \"sbi\" (service, method, templated path without identifiers, count, failures, statuses); \"procedure_summary\" and \"procedures\" (UE Registration, Authentication, Security Mode, PDU Session Establishment, NG Setup, E2 Setup, PFCP Association Setup and Session Establishment / Modification / Deletion; result success, reject, failure, incomplete or unknown when the answer was ciphered; start, duration_ms, cause); \"failures\" (NAS rejects, NGAP/E2AP unsuccessful outcomes, NGAP Error Indication, PFCP cause not accepted, SBI 4xx/5xx); \"ues\" (one timeline per NGAP UE context: label, gnb, amf, ran_ue_ngap_id, amf_ue_ngap_id, imsi when known, messages with direction UL/DL, NGAP and NAS names); \"truncated\". Lists are capped (50 UEs x 200 messages, 50 failures, 50 procedures); totals stay exact and a warning says what was cut. Times are Unix epoch seconds. Holds subscriber identifiers (imsi).\n",
+                    "type": "object"
                   },
                   "status": {
                     "example": "success",
@@ -1644,80 +2045,979 @@
           ]
         }
       },
-      "/v1/ingest/dpi": {
-        "post": {
-          "consumes": [
-            "application/json"
-          ],
-          "description": "Receives one window of role evidence from the Sensor's dpi_agent.py (internal-token auth, not JWT). The agent decodes the 5G protocols live with tshark and sends what the role engine's first stage learned in the window: per-IP counters, served SBI APIs, GTP-U flows and the identities nodes state about themselves (NRF profile type, NG/E2 Setup names, PFCP Node ID). No subscriber identifiers and no payloads.\nThe backend stores the window (a window_id it already has is ignored), keeps the stated identities for LIVE_ROLE_IDENTITY_HOURS (default 24), merges the windows of the last LIVE_ROLE_WINDOW_MINUTES (default 15), and stores the resulting roles as a role snapshot with source \"dpi\" and ts = window_end, served by GET /v1/network/roles/latest. Windows, identities and snapshots are deleted after SNAPSHOT_RETENTION_HOURS (default 168).\nExempt from the global rate limiter (continuous ingest traffic).\n",
+      "/v1/alerts": {
+        "get": {
+          "description": "Stored jamming alerts (from POST /v1/ingest/alerts) whose xApp timestamp is in the time range, newest first.\n",
           "parameters": [
             {
-              "description": "Must equal the backend's SECRET_TOKEN env var — not a JWT, this is sensor-to-backend auth.",
-              "in": "header",
-              "name": "X-Internal-Token",
-              "required": true,
+              "description": "Start, Unix epoch seconds. Defaults to 0.",
+              "example": 1797158400,
+              "in": "query",
+              "name": "start_time",
+              "required": false,
+              "type": "number"
+            },
+            {
+              "description": "End, Unix epoch seconds. Defaults to now.",
+              "example": 1797244800,
+              "in": "query",
+              "name": "end_time",
+              "required": false,
+              "type": "number"
+            },
+            {
+              "description": "Only this session (exact match).",
+              "example": "xtrust-gnb-01",
+              "in": "query",
+              "name": "session_id",
+              "required": false,
               "type": "string"
             },
             {
+              "description": "Comma-separated event types to keep, e.g. to leave out the status lines.",
+              "example": "jamming_detected,type_changed,cleared",
+              "in": "query",
+              "name": "events",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "default": 1000,
+              "description": "Maximum number of alerts (1-10000).",
+              "in": "query",
+              "name": "limit",
+              "required": false,
+              "type": "integer"
+            },
+            {
+              "default": "json",
+              "description": "Response format (CSV is a download).",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "in": "query",
+              "name": "format",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "produces": [
+            "application/json",
+            "text/csv"
+          ],
+          "responses": {
+            "200": {
+              "description": "The alerts (a JSON array, or a CSV file when format=csv).",
+              "schema": {
+                "items": {
+                  "properties": {
+                    "confidence": {
+                      "example": 0.95,
+                      "type": "number"
+                    },
+                    "event": {
+                      "example": "jamming_detected",
+                      "type": "string"
+                    },
+                    "jammed_slot_ratio": {
+                      "example": 1.0,
+                      "type": "number"
+                    },
+                    "jamming_class": {
+                      "example": "constant",
+                      "type": "string"
+                    },
+                    "received_at": {
+                      "Unix epoch seconds": null,
+                      "description": "When PENM received it",
+                      "type": "number"
+                    },
+                    "session_id": {
+                      "example": "xtrust-gnb-01",
+                      "type": "string"
+                    },
+                    "timestamp": {
+                      "Unix epoch seconds": null,
+                      "description": "xApp time",
+                      "example": 1797158539.511,
+                      "type": "number"
+                    },
+                    "timestamp_iso": {
+                      "ISO-8601 UTC": null,
+                      "description": "xApp time",
+                      "example": "2026-12-14T10:42:19.511Z",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "400": {
+              "description": "Bad start_time, end_time, limit or format.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "401": {
+              "description": "Missing or invalid login token."
+            },
+            "500": {
+              "description": "Database error.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "example": "Internal server error",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "List Jamming Alerts",
+          "tags": [
+            "Jamming Alerts"
+          ]
+        }
+      },
+      "/v1/alerts/state": {
+        "get": {
+          "description": "For every session_id with stored alerts: its newest record, since when it has been in its current jamming_class, and its newest event other than \"status\". Sorted by session_id.\n",
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "200": {
+              "description": "One entry per session.",
+              "schema": {
+                "items": {
+                  "properties": {
+                    "class_since": {
+                      "description": "xApp time since which the session has had this jamming_class",
+                      "type": "number"
+                    },
+                    "confidence": {
+                      "example": 0.0,
+                      "type": "number"
+                    },
+                    "event": {
+                      "example": "status",
+                      "type": "string"
+                    },
+                    "jammed_slot_ratio": {
+                      "example": 0.0,
+                      "type": "number"
+                    },
+                    "jamming_class": {
+                      "example": "without",
+                      "type": "string"
+                    },
+                    "last_event": {
+                      "description": "The newest jamming_detected / type_changed / cleared (same fields), or null.",
+                      "type": "object"
+                    },
+                    "received_at": {
+                      "Unix epoch seconds": null,
+                      "description": "When PENM received the newest record",
+                      "type": "number"
+                    },
+                    "session_id": {
+                      "example": "xtrust-gnb-01",
+                      "type": "string"
+                    },
+                    "timestamp": {
+                      "Unix epoch seconds": null,
+                      "description": "xApp time of the newest record",
+                      "type": "number"
+                    },
+                    "timestamp_iso": {
+                      "example": "2026-12-14T10:42:39.511Z",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "401": {
+              "description": "Missing or invalid login token."
+            },
+            "500": {
+              "description": "Database error.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "example": "Internal server error",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Current Jamming State per Session",
+          "tags": [
+            "Jamming Alerts"
+          ]
+        }
+      },
+      "/v1/analyze_live": {
+        "post": {
+          "description": "Runs the role pipeline on the newest live snapshot (results/latest_snapshot.pcap, refreshed by the snapshot scheduler every SNAPSHOT_INTERVAL_SECONDS) and returns the same report as POST /run_pipeline, including the 5G signalling report. Roles gain a \"k8s\" object when pods are known for the snapshot's time. Unidentified IPs are sent to R13 as WP5 notices.\nRate limit: 5 requests per minute per authenticated user.\n",
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "200": {
+              "description": "The pipeline report: status, total_classified, most_frequent_class, processing_time, rule_based_classification_summary, ip_roles, ip_role_details, signalling (as in POST /run_pipeline) and warnings when part of the work failed.\n",
+              "schema": {
+                "properties": {
+                  "applications": {
+                    "description": "Application identification, as in POST /run_pipeline (UE traffic only by category).\n",
+                    "type": "object"
+                  },
+                  "findings": {
+                    "description": "Security findings, as in POST /run_pipeline (one per rule and target, most severe first).\n",
+                    "type": "object"
+                  },
+                  "ip_role_details": {
+                    "type": "object"
+                  },
+                  "ip_roles": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "signalling": {
+                    "description": "The 5G signalling report, as in POST /run_pipeline. Holds subscriber identifiers (imsi).\n",
+                    "type": "object"
+                  },
+                  "status": {
+                    "example": "success",
+                    "type": "string"
+                  },
+                  "warnings": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "404": {
+              "description": "No live snapshot yet (the sensor is unreachable, or SNAPSHOT_ENABLED is false).",
+              "schema": {
+                "properties": {
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "429": {
+              "description": "Rate limit exceeded — more than 5 requests per minute."
+            },
+            "500": {
+              "description": "The analysis failed.",
+              "schema": {
+                "properties": {
+                  "message": {
+                    "example": "Internal server error",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Analyse the latest live snapshot",
+          "tags": [
+            "Continuous Monitoring"
+          ]
+        }
+      },
+      "/v1/history/cluster/{cluster_id}": {
+        "delete": {
+          "description": "Deletes the stored clustering result.",
+          "parameters": [
+            {
+              "description": "Id of the run (GET /v1/history/clusters).",
+              "in": "path",
+              "name": "cluster_id",
+              "required": true,
+              "type": "integer"
+            }
+          ],
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "200": {
+              "description": "Deleted.",
+              "schema": {
+                "properties": {
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "401": {
+              "description": "Missing, invalid or expired token."
+            },
+            "403": {
+              "description": "The run belongs to another user.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "404": {
+              "description": "No such run.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Delete a clustering run",
+          "tags": [
+            "History"
+          ]
+        }
+      },
+      "/v1/history/cluster/{cluster_id}/result": {
+        "get": {
+          "description": "The capture's latest clustering result, as POST /clustering returned it.",
+          "parameters": [
+            {
+              "description": "Id of the run (GET /v1/history/clusters).",
+              "in": "path",
+              "name": "cluster_id",
+              "required": true,
+              "type": "integer"
+            }
+          ],
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "200": {
+              "description": "The stored result.",
+              "schema": {
+                "type": "object"
+              }
+            },
+            "401": {
+              "description": "Missing, invalid or expired token."
+            },
+            "403": {
+              "description": "The run belongs to another user.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "404": {
+              "description": "No such run, or no result stored for it.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Stored clustering result",
+          "tags": [
+            "History"
+          ]
+        }
+      },
+      "/v1/history/clusters": {
+        "get": {
+          "description": "Stored clustering results, newest first: one per capture (a new run on the same capture replaces it). A user sees their own; an admin sees everyone's.\n",
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "200": {
+              "description": "The clustering runs.",
+              "schema": {
+                "items": {
+                  "properties": {
+                    "created_at": {
+                      "description": "Time of the latest run, ISO 8601, UTC.",
+                      "type": "string"
+                    },
+                    "filename": {
+                      "description": "Name of the result (cluster_<pcap_id>).",
+                      "type": "string"
+                    },
+                    "has_result": {
+                      "type": "boolean"
+                    },
+                    "id": {
+                      "type": "integer"
+                    },
+                    "original_filename": {
+                      "description": "The capture that was clustered.",
+                      "type": "string"
+                    },
+                    "pcap_id": {
+                      "type": "integer"
+                    },
+                    "username": {
+                      "description": "Owner.",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "401": {
+              "description": "Missing, invalid or expired token."
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Clustering runs",
+          "tags": [
+            "History"
+          ]
+        }
+      },
+      "/v1/history/generated": {
+        "get": {
+          "description": "Captures recorded from the sensor's live stream on the Real Time page. Newest first. A user sees their own; an admin sees everyone's.\n",
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "200": {
+              "description": "The captures.",
+              "schema": {
+                "items": {
+                  "properties": {
+                    "file_size": {
+                      "description": "Bytes.",
+                      "type": "integer"
+                    },
+                    "filename": {
+                      "description": "Stored file name (use it as pcap_file_path in POST /run_pipeline).",
+                      "type": "string"
+                    },
+                    "has_result": {
+                      "description": "Whether an analysis result is stored (GET /v1/history/pcap/{pcap_id}/result).",
+                      "type": "boolean"
+                    },
+                    "id": {
+                      "type": "integer"
+                    },
+                    "original_filename": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "description": "upload or generated.",
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "upload_time": {
+                      "description": "ISO 8601, UTC.",
+                      "type": "string"
+                    },
+                    "username": {
+                      "description": "Owner.",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "401": {
+              "description": "Missing, invalid or expired token."
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Generated captures",
+          "tags": [
+            "History"
+          ]
+        }
+      },
+      "/v1/history/pcap/{pcap_id}": {
+        "delete": {
+          "description": "Deletes the capture, its stored result and its packet-table cache (the cache holds data from the capture).\n",
+          "parameters": [
+            {
+              "description": "Id of the capture (GET /v1/history/pcaps or /v1/history/generated).",
+              "in": "path",
+              "name": "pcap_id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "200": {
+              "description": "Deleted.",
+              "schema": {
+                "properties": {
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "401": {
+              "description": "Missing, invalid or expired token."
+            },
+            "403": {
+              "description": "The capture belongs to another user.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "404": {
+              "description": "No such capture.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Delete a capture",
+          "tags": [
+            "History"
+          ]
+        }
+      },
+      "/v1/history/pcap/{pcap_id}/reanalyze": {
+        "post": {
+          "description": "Runs the analysis of an uploaded capture again (traffic graph, roles, the 5G signalling report), stores the new result in place of the old one and returns it. Use it after an engine update: results stored before then lack newer keys such as \"signalling\".\nRate limit: 5 requests per minute per authenticated user.\n",
+          "parameters": [
+            {
+              "description": "Id of the capture in History (GET /v1/history/pcaps).",
+              "in": "path",
+              "name": "pcap_id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "200": {
+              "description": "The new stored result (as GET /v1/history/pcap/{pcap_id}/result returns it).",
+              "schema": {
+                "properties": {
+                  "applications": {
+                    "description": "Application identification, as in POST /run_pipeline (UE traffic only by category).\n",
+                    "type": "object"
+                  },
+                  "findings": {
+                    "description": "Security findings, as in POST /run_pipeline (one per rule and target, most severe first).\n",
+                    "type": "object"
+                  },
+                  "graph": {
+                    "description": "Nodes and links of the conversation graph.",
+                    "type": "object"
+                  },
+                  "role_details": {
+                    "description": "Map of IP address to {role, confidence, reasoning}.",
+                    "type": "object"
+                  },
+                  "roles": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "description": "Map of IP address to role.",
+                    "type": "object"
+                  },
+                  "signalling": {
+                    "description": "The 5G signalling report, as in POST /automated-analysis (omitted, with a warning, when it could not be computed). Holds subscriber identifiers (imsi).\n",
+                    "type": "object"
+                  },
+                  "total_packets": {
+                    "type": "integer"
+                  },
+                  "warnings": {
+                    "description": "Only present when part of the work failed while the rest succeeded.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "403": {
+              "description": "The capture belongs to another user.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "example": "Access denied",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "404": {
+              "description": "No capture with this id.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "example": "Not found",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "410": {
+              "description": "The capture's file is no longer on disk.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "example": "File no longer exists on disk",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "429": {
+              "description": "Rate limit exceeded — more than 5 requests per minute."
+            },
+            "500": {
+              "description": "The analysis failed; the capture is marked ERROR and its earlier result is kept.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "example": "Analysis failed",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Re-analyse a stored capture",
+          "tags": [
+            "History"
+          ]
+        }
+      },
+      "/v1/history/pcap/{pcap_id}/result": {
+        "get": {
+          "description": "The result stored when the capture was analysed (upload or POST /v1/history/pcap/{pcap_id}/reanalyze): total_packets, graph, roles, and in results from newer versions signalling, applications and findings (re-analyse an older capture to get them). When Kubernetes pods are known for the capture's time, role_details (role, confidence, reasoning and the pod per IP) is added.\n",
+          "parameters": [
+            {
+              "description": "Id of the capture (GET /v1/history/pcaps).",
+              "in": "path",
+              "name": "pcap_id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "200": {
+              "description": "The stored result.",
+              "schema": {
+                "properties": {
+                  "applications": {
+                    "type": "object"
+                  },
+                  "findings": {
+                    "type": "object"
+                  },
+                  "graph": {
+                    "type": "object"
+                  },
+                  "role_details": {
+                    "description": "Only when Kubernetes pods are known for the capture.",
+                    "type": "object"
+                  },
+                  "roles": {
+                    "description": "IP -> role.",
+                    "type": "object"
+                  },
+                  "signalling": {
+                    "type": "object"
+                  },
+                  "total_packets": {
+                    "type": "integer"
+                  },
+                  "warnings": {
+                    "description": "Only present when part of the result could not be built (e.g. the pods).",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "401": {
+              "description": "Missing, invalid or expired token."
+            },
+            "403": {
+              "description": "The capture belongs to another user.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "404": {
+              "description": "No such capture, or no result stored for it.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Stored analysis result of a capture",
+          "tags": [
+            "History"
+          ]
+        }
+      },
+      "/v1/history/pcaps": {
+        "get": {
+          "description": "Captures uploaded on the Analyze page or with POST /automated-analysis. Newest first. A user sees their own; an admin sees everyone's.\n",
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "200": {
+              "description": "The captures.",
+              "schema": {
+                "items": {
+                  "properties": {
+                    "file_size": {
+                      "description": "Bytes.",
+                      "type": "integer"
+                    },
+                    "filename": {
+                      "description": "Stored file name (use it as pcap_file_path in POST /run_pipeline).",
+                      "type": "string"
+                    },
+                    "has_result": {
+                      "description": "Whether an analysis result is stored (GET /v1/history/pcap/{pcap_id}/result).",
+                      "type": "boolean"
+                    },
+                    "id": {
+                      "type": "integer"
+                    },
+                    "original_filename": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "description": "upload or generated.",
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "upload_time": {
+                      "description": "ISO 8601, UTC.",
+                      "type": "string"
+                    },
+                    "username": {
+                      "description": "Owner.",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "401": {
+              "description": "Missing, invalid or expired token."
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Uploaded captures",
+          "tags": [
+            "History"
+          ]
+        }
+      },
+      "/v1/ingest/alerts": {
+        "post": {
+          "consumes": [
+            "application/json",
+            "application/x-ndjson"
+          ],
+          "description": "Receives the jamming detector's status lines (about one per second per gNB) and its events (jamming_detected, type_changed, cleared). The body is one JSON object, a JSON array of objects, or JSON lines (one object per line, any Content-Type).\n\nEach record needs the six fields below. Values of event and jamming_class are not restricted to a list; fields other than these six are ignored. Valid records are stored even when others in the same request are not; the response lists the rejected ones by their 0-based position. A record already stored (same timestamp, session_id and event) is counted as a duplicate and not stored again.\n\nStored alerts appear on the Continuous Monitoring page (live) and through GET /v1/alerts. jamming_detected, type_changed and cleared also become WP5 notices for R13. Rows older than ALERTS_RETENTION_HOURS (default 168, by PENM's receive time) are deleted.\n\nAuthentication: none while the backend's ALERTS_TOKEN is unset. When it is set, send \"Authorization: Bearer <ALERTS_TOKEN>\" (a shared token, not a login JWT).\n\nLimits: ALERTS_RATE_LIMIT requests per client IP (default 300 per minute), ALERTS_MAX_BYTES per body (default 1048576) and ALERTS_MAX_RECORDS per request (default 1000).\n",
+          "parameters": [
+            {
+              "description": "\"Bearer <ALERTS_TOKEN>\", only when ALERTS_TOKEN is set on the backend.\n",
+              "in": "header",
+              "name": "Authorization",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "description": "One alert object, or an array of them (or JSON lines).",
               "in": "body",
               "name": "body",
               "required": true,
               "schema": {
-                "example": {
-                  "observations": {
-                    "e2t_clients": [],
-                    "evidence": {
-                      "10.0.0.5": {
-                        "amf_names": [
-                          "open5gs-amf0"
-                        ],
-                        "ngap_amf_side": 12,
-                        "peers": [
-                          "10.0.0.2"
-                        ],
-                        "protocols": [
-                          "ngap",
-                          "sctp"
-                        ],
-                        "seen_as_outer": true,
-                        "total_pkts": 12
-                      }
-                    },
-                    "format": 1,
-                    "gtpu_flows": [],
-                    "redis_clients": [],
-                    "warnings": []
-                  },
-                  "window_end": 1789111200,
-                  "window_id": "5f0c8d3e9b1a4c27a1f0e6d2c3b4a596",
-                  "window_start": 1789111140
-                },
                 "properties": {
-                  "observations": {
-                    "description": "role_evidence.PcapObservations.to_dict() output: \"format\" (1), \"evidence\" (per-IP counters and sets), \"gtpu_flows\", \"redis_clients\", \"e2t_clients\" and \"warnings\".\n",
-                    "type": "object"
-                  },
-                  "window_end": {
-                    "description": "Window end (Unix epoch seconds), after window_start by at most 3600 s.",
-                    "example": 1789111200,
+                  "confidence": {
+                    "example": 0.95,
+                    "maximum": 1,
+                    "minimum": 0,
                     "type": "number"
                   },
-                  "window_id": {
-                    "description": "Unique per window (1-64 characters), chosen by the agent so a re-sent window is recognised.",
-                    "example": "5f0c8d3e9b1a4c27a1f0e6d2c3b4a596",
+                  "event": {
+                    "description": "status, jamming_detected, type_changed, cleared (others are accepted too). 1 to 64 characters.",
+                    "example": "jamming_detected",
                     "type": "string"
                   },
-                  "window_start": {
-                    "description": "Window start (Unix epoch seconds).",
-                    "example": 1789111140,
+                  "jammed_slot_ratio": {
+                    "example": 1.0,
+                    "maximum": 1,
+                    "minimum": 0,
                     "type": "number"
+                  },
+                  "jamming_class": {
+                    "description": "without, constant, pilot, sweep (others are accepted too). 1 to 64 characters.",
+                    "example": "constant",
+                    "type": "string"
+                  },
+                  "session_id": {
+                    "description": "Source or node identifier, 1 to 128 printable characters.",
+                    "example": "xtrust-gnb-01",
+                    "type": "string"
+                  },
+                  "timestamp": {
+                    "description": "Event time, ISO-8601 with \"Z\" or an offset (converted to UTC). A time without a zone is rejected.\n",
+                    "example": "2026-12-14T10:42:19.511Z",
+                    "type": "string"
                   }
                 },
                 "required": [
-                  "window_id",
-                  "window_start",
-                  "window_end",
-                  "observations"
+                  "session_id",
+                  "timestamp",
+                  "event",
+                  "jamming_class",
+                  "confidence",
+                  "jammed_slot_ratio"
                 ],
                 "type": "object"
               }
@@ -1728,40 +3028,80 @@
           ],
           "responses": {
             "200": {
-              "description": "Window stored and a snapshot written, or the window was already stored.",
+              "description": "At least one record was valid. \"rejected\" is present only when some were not.",
               "schema": {
                 "properties": {
-                  "roles": {
-                    "description": "Only for \"success\" — number of IPs in the snapshot.",
-                    "example": 14,
+                  "duplicates": {
+                    "description": "Records already stored (or repeated in the request)",
+                    "example": 1,
                     "type": "integer"
                   },
+                  "received": {
+                    "description": "Records in the request",
+                    "example": 3,
+                    "type": "integer"
+                  },
+                  "rejected": {
+                    "items": {
+                      "properties": {
+                        "error": {
+                          "example": "confidence must be between 0 and 1",
+                          "type": "string"
+                        },
+                        "index": {
+                          "description": "0-based position in the request",
+                          "example": 2,
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
                   "status": {
-                    "enum": [
-                      "success",
-                      "duplicate"
-                    ],
-                    "example": "success",
+                    "example": "ok",
                     "type": "string"
+                  },
+                  "stored": {
+                    "description": "New records stored",
+                    "example": 1,
+                    "type": "integer"
                   }
                 },
                 "type": "object"
               }
             },
             "400": {
-              "description": "The body is not a usable window (missing or wrong fields, an evidence format this backend cannot read).",
+              "description": "The body is not JSON (or JSON lines), is empty, holds more than ALERTS_MAX_RECORDS records, or no record is valid (then \"rejected\" lists why). Nothing is stored.\n",
               "schema": {
                 "properties": {
                   "error": {
-                    "example": "window_end must be after window_start, by at most 3600 s",
+                    "example": "No valid alert in the request",
                     "type": "string"
+                  },
+                  "received": {
+                    "type": "integer"
+                  },
+                  "rejected": {
+                    "items": {
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "index": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "type": "array"
                   }
                 },
                 "type": "object"
               }
             },
             "401": {
-              "description": "Missing or incorrect X-Internal-Token header, or SECRET_TOKEN is not configured on the backend (then every request is refused).\n",
+              "description": "ALERTS_TOKEN is set and the Authorization header is missing or wrong.",
               "schema": {
                 "properties": {
                   "error": {
@@ -1771,6 +3111,21 @@
                 },
                 "type": "object"
               }
+            },
+            "413": {
+              "description": "The body is larger than ALERTS_MAX_BYTES.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "example": "The body is larger than 1048576 bytes",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "429": {
+              "description": "More than ALERTS_RATE_LIMIT requests from this client IP."
             },
             "500": {
               "description": "Database error. Nothing from the request is stored.",
@@ -1785,9 +3140,9 @@
               }
             }
           },
-          "summary": "Ingest a Live DPI Window",
+          "summary": "Ingest Jamming Alerts from SNT's xApp",
           "tags": [
-            "Continuous Monitoring"
+            "Jamming Alerts"
           ]
         }
       },
@@ -2455,7 +3810,7 @@
       },
       "/v1/network/roles/latest": {
         "get": {
-          "description": "Retrieves the most recent role-assessment snapshot from the RoleSnapshot table (all rows of one source sharing its latest \"ts\"). Two sources fill it side by side: \"pcap\", the snapshot scheduler, every SNAPSHOT_INTERVAL_SECONDS (default 300) from the sensor's latest traffic, and \"dpi\", the sensor's live DPI agent, once per window (default 60 s; see POST /v1/ingest/dpi). Both keep SNAPSHOT_RETENTION_HOURS (default 168) of history. Without \"source\", the DPI snapshot is returned while it is fresh (no older than DPI_FRESH_SECONDS, default 180), otherwise the pcap snapshot, otherwise any DPI snapshot. Until the first snapshot, the response is an empty result rather than an error.\n",
+          "description": "Retrieves the most recent role-assessment snapshot from the RoleSnapshot table (all rows sharing the latest \"ts\"). The backend's snapshot scheduler fills it every SNAPSHOT_INTERVAL_SECONDS (default 60, at least 60) from the sensor's latest traffic and keeps SNAPSHOT_RETENTION_HOURS (default 168) of history. Until the first snapshot, the response is an empty result rather than an error.\n",
           "parameters": [
             {
               "default": 1000,
@@ -2478,10 +3833,9 @@
               "type": "string"
             },
             {
-              "description": "Return this source's latest snapshot instead of the default choice.",
+              "description": "Optional; \"pcap\" is the only source (the sensor's live DPI snapshots were removed). \"dpi\" answers 400.\n",
               "enum": [
-                "pcap",
-                "dpi"
+                "pcap"
               ],
               "in": "query",
               "name": "source",
@@ -2556,12 +3910,11 @@
                       "type": "string"
                     },
                     "source": {
-                      "description": "Which snapshot the row comes from.",
+                      "description": "Which snapshot the row comes from (always \"pcap\").",
                       "enum": [
-                        "pcap",
-                        "dpi"
+                        "pcap"
                       ],
-                      "example": "dpi",
+                      "example": "pcap",
                       "type": "string"
                     },
                     "ts": {
@@ -2576,7 +3929,7 @@
               }
             },
             "400": {
-              "description": "The \"limit\" parameter is not an integer in the allowed 1-10000 range, or \"source\" is not pcap or dpi.",
+              "description": "The \"limit\" parameter is not an integer in the allowed 1-10000 range, or \"source\" is not pcap.",
               "schema": {
                 "properties": {
                   "error": {
@@ -2739,6 +4092,448 @@
           "summary": "Get Network Statistics",
           "tags": [
             "Continuous Monitoring"
+          ]
+        }
+      },
+      "/v1/profile-scan": {
+        "get": {
+          "description": "The caller's 50 newest profile-scan jobs (an admin sees everyone's), newest first, without the full result: each has the fields of GET /v1/profile-scan/{job_id} except \"result\", plus the result's \"summary\" once completed.\n",
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "200": {
+              "description": "List of jobs.",
+              "schema": {
+                "items": {
+                  "properties": {
+                    "created_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "job_id": {
+                      "type": "string"
+                    },
+                    "profile": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "summary": {
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "401": {
+              "description": "Missing or invalid JWT."
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Profile, then Scan (list jobs)",
+          "tags": [
+            "Active Probing"
+          ]
+        },
+        "post": {
+          "consumes": [
+            "application/json"
+          ],
+          "description": "Starts a job that runs two existing functions in a row and returns its id at once (the job runs in the background; poll GET /v1/profile-scan/{job_id}):\n1. Profiling: the IP roles of an uploaded capture (source \"pcap\", the same role pipeline as /run_pipeline) or of the live network (source \"live\", the newest live role snapshot as GET /v1/network/roles/latest serves it). Kubernetes pods are added when known.\n2. Scanning: every IPv4 address whose role is not \"Unidentified\" (narrowed by \"roles\" and/or \"ips\" when given) is scanned by Nmap on the sensor, profile \"deep\" (nmap -sV) by default.\nThe result unifies both per IP. Jobs are stored, so a result survives a backend restart. The sensor runs one scan at a time: a job is refused (409) while another job runs, POST /v1/scan/start is refused while a job runs, and a job fails if the sensor is already scanning. At most PROFILE_SCAN_MAX_TARGETS (default 256) IPs per job. Scan only networks you are allowed to probe.\n",
+          "parameters": [
+            {
+              "in": "body",
+              "name": "body",
+              "required": true,
+              "schema": {
+                "example": {
+                  "profile": "deep",
+                  "source": "live"
+                },
+                "properties": {
+                  "ips": {
+                    "description": "Scan only these IPs (they must have a role).",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "pcap_file_path": {
+                    "description": "Required for source \"pcap\"; a capture the caller owns (as for /run_pipeline).",
+                    "example": "capture_20261127.pcap",
+                    "type": "string"
+                  },
+                  "profile": {
+                    "default": "deep",
+                    "description": "Nmap profile on the sensor: fast (-F), deep (-sV), vuln (-sV with the vulners script on ports 1-10000; slow).",
+                    "enum": [
+                      "fast",
+                      "deep",
+                      "vuln"
+                    ],
+                    "type": "string"
+                  },
+                  "roles": {
+                    "description": "Scan only IPs with one of these roles.",
+                    "example": [
+                      "AMF",
+                      "UPF",
+                      "gNB"
+                    ],
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "snapshot_source": {
+                    "description": "For source \"live\" only; optional, \"pcap\" is the only snapshot source (live DPI was removed).",
+                    "enum": [
+                      "pcap"
+                    ],
+                    "type": "string"
+                  },
+                  "source": {
+                    "enum": [
+                      "pcap",
+                      "live"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "source"
+                ],
+                "type": "object"
+              }
+            }
+          ],
+          "produces": [
+            "application/json"
+          ],
+          "responses": {
+            "202": {
+              "description": "Job accepted.",
+              "schema": {
+                "properties": {
+                  "job_id": {
+                    "example": "3f2b1c9e-6a1d-4f0e-9b7a-2d5c8e1f4a60",
+                    "type": "string"
+                  },
+                  "status": {
+                    "example": "pending",
+                    "type": "string"
+                  },
+                  "status_url": {
+                    "example": "/v1/profile-scan/3f2b1c9e-6a1d-4f0e-9b7a-2d5c8e1f4a60",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "400": {
+              "description": "Bad request body (unknown source or profile, missing pcap_file_path, bad roles/ips).",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "example": "source must be \"pcap\" or \"live\"",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "401": {
+              "description": "Missing or invalid JWT."
+            },
+            "403": {
+              "description": "The capture belongs to another user."
+            },
+            "404": {
+              "description": "The capture does not exist."
+            },
+            "409": {
+              "description": "Another profile-scan job is running.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "429": {
+              "description": "More than 5 jobs per minute."
+            },
+            "500": {
+              "description": "Internal server error."
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Profile, then Scan (start a job)",
+          "tags": [
+            "Active Probing"
+          ]
+        }
+      },
+      "/v1/profile-scan/{job_id}": {
+        "get": {
+          "description": "The job started by POST /v1/profile-scan: its status (pending, profiling, scanning, completed, failed), the IPs it scanned, warnings, the error when it failed, and when completed the unified result. With format=csv the result is a CSV with one row per IP (409 until the job has completed). Only the job's owner (or an admin) can read it. A job left unfinished by a backend restart is reported as failed.\n",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "job_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "default": "json",
+              "description": "csv columns: ip, role, confidence, scanned, host_state, hostname, open_ports (\"22/tcp ssh (OpenSSH 8.9); ...\"), cves, k8s_namespace, k8s_pod, reasoning.\n",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "in": "query",
+              "name": "format",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "produces": [
+            "application/json",
+            "text/csv"
+          ],
+          "responses": {
+            "200": {
+              "description": "The job (JSON), or its result (CSV).",
+              "schema": {
+                "properties": {
+                  "created_at": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "error": {
+                    "description": "Only for a failed job.",
+                    "type": "string"
+                  },
+                  "job_id": {
+                    "type": "string"
+                  },
+                  "pcap_id": {
+                    "description": "For source \"pcap\".",
+                    "type": "string"
+                  },
+                  "profile": {
+                    "enum": [
+                      "fast",
+                      "deep",
+                      "vuln"
+                    ],
+                    "type": "string"
+                  },
+                  "request": {
+                    "description": "The request's filters.",
+                    "type": "object"
+                  },
+                  "result": {
+                    "description": "Only for a completed job.",
+                    "properties": {
+                      "hosts": {
+                        "items": {
+                          "properties": {
+                            "confidence": {
+                              "example": 0.95,
+                              "type": "number"
+                            },
+                            "ip": {
+                              "example": "10.244.0.31",
+                              "type": "string"
+                            },
+                            "k8s": {
+                              "description": "The pod behind the IP",
+                              "type": "object",
+                              "when known (as in GET /v1/network/roles/latest).": null
+                            },
+                            "reasoning": {
+                              "type": "string"
+                            },
+                            "role": {
+                              "example": "AMF",
+                              "type": "string"
+                            },
+                            "scan": {
+                              "description": "Only for scanned IPs.",
+                              "properties": {
+                                "hostname": {
+                                  "type": "string"
+                                },
+                                "ports": {
+                                  "items": {
+                                    "properties": {
+                                      "cves": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "port": {
+                                        "example": 7777,
+                                        "type": "integer"
+                                      },
+                                      "protocol": {
+                                        "example": "tcp",
+                                        "type": "string"
+                                      },
+                                      "service": {
+                                        "example": "http",
+                                        "type": "string"
+                                      },
+                                      "state": {
+                                        "example": "open",
+                                        "type": "string"
+                                      },
+                                      "version": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "state": {
+                                  "description": "\"no response\" when Nmap did not report the host.",
+                                  "example": "up",
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "scanned": {
+                              "description": "False for Unidentified IPs and those filtered out.",
+                              "type": "boolean"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "roles_from": {
+                        "description": "Where the roles came from: {\"source\": \"pcap\", \"pcap_file\"} or {\"source\": \"live\", \"snapshot_source\", \"snapshot_ts\"}.",
+                        "type": "object"
+                      },
+                      "summary": {
+                        "properties": {
+                          "cves": {
+                            "type": "integer"
+                          },
+                          "open_ports": {
+                            "type": "integer"
+                          },
+                          "profiled": {
+                            "type": "integer"
+                          },
+                          "responding": {
+                            "type": "integer"
+                          },
+                          "scanned": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "source": {
+                    "enum": [
+                      "pcap",
+                      "live"
+                    ],
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": [
+                      "pending",
+                      "profiling",
+                      "scanning",
+                      "completed",
+                      "failed"
+                    ],
+                    "type": "string"
+                  },
+                  "targets": {
+                    "description": "IPs sent to Nmap.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "updated_at": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "warnings": {
+                    "description": "Only when something did not go fully to plan (IPv6 addresses not scanned, partial profiling, ...).",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "400": {
+              "description": "format is not json or csv."
+            },
+            "401": {
+              "description": "Missing or invalid JWT."
+            },
+            "403": {
+              "description": "The job belongs to another user."
+            },
+            "404": {
+              "description": "No such job."
+            },
+            "409": {
+              "description": "format=csv before the job has completed.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "security": [
+            {
+              "Bearer": []
+            }
+          ],
+          "summary": "Profile, then Scan (job status and result)",
+          "tags": [
+            "Active Probing"
           ]
         }
       },
@@ -2963,6 +4758,18 @@
                 "properties": {
                   "msg": {
                     "example": "Missing Authorization Header",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "409": {
+              "description": "A profile-scan job (POST /v1/profile-scan) is running; the sensor keeps one scan result, so a manual scan would overwrite the job's.",
+              "schema": {
+                "properties": {
+                  "error": {
+                    "example": "A profile-scan job is running; try again when it has finished.",
                     "type": "string"
                   }
                 },

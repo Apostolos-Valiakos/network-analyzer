@@ -1,0 +1,70 @@
+tags:
+  - Continuous Monitoring
+summary: Analyse the latest live snapshot
+description: >
+  Runs the role pipeline on the newest live snapshot (results/latest_snapshot.pcap,
+  refreshed by the snapshot scheduler every SNAPSHOT_INTERVAL_SECONDS) and
+  returns the same report as POST /run_pipeline, including the 5G signalling
+  report. Roles gain a "k8s" object when pods are known for the snapshot's
+  time. Unidentified IPs are sent to R13 as WP5 notices.
+
+  Rate limit: 5 requests per minute per authenticated user.
+produces:
+  - application/json
+security:
+  - Bearer: []
+responses:
+  200:
+    description: >
+      The pipeline report: status, total_classified, most_frequent_class,
+      processing_time, rule_based_classification_summary, ip_roles,
+      ip_role_details, signalling (as in POST /run_pipeline) and warnings
+      when part of the work failed.
+    schema:
+      type: object
+      properties:
+        status:
+          type: string
+          example: "success"
+        ip_roles:
+          type: object
+          additionalProperties:
+            type: string
+        ip_role_details:
+          type: object
+        signalling:
+          type: object
+          description: >
+            The 5G signalling report, as in POST /run_pipeline. Holds
+            subscriber identifiers (imsi).
+        applications:
+          type: object
+          description: >
+            Application identification, as in POST /run_pipeline (UE traffic
+            only by category).
+        findings:
+          type: object
+          description: >
+            Security findings, as in POST /run_pipeline (one per rule and
+            target, most severe first).
+        warnings:
+          type: array
+          items:
+            type: string
+  404:
+    description: No live snapshot yet (the sensor is unreachable, or SNAPSHOT_ENABLED is false).
+    schema:
+      type: object
+      properties:
+        message:
+          type: string
+  429:
+    description: Rate limit exceeded — more than 5 requests per minute.
+  500:
+    description: The analysis failed.
+    schema:
+      type: object
+      properties:
+        message:
+          type: string
+          example: "Internal server error"

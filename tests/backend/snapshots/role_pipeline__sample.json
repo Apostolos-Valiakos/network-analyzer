@@ -1,5 +1,296 @@
 {
   "data": {
+    "applications": {
+      "applications": [
+        {
+          "application": "DNS",
+          "bytes": 5012,
+          "category": "Network services",
+          "first": 1780060557.693926,
+          "flows": 7,
+          "identified_by": {
+            "protocol": 7
+          },
+          "ips": 2,
+          "last": 1780060557.694136,
+          "packets": 18
+        },
+        {
+          "application": "NGAP",
+          "bytes": 4840,
+          "category": "5G core & O-RAN",
+          "first": 1780060557.693836,
+          "flows": 1,
+          "identified_by": {
+            "protocol": 1
+          },
+          "ips": 2,
+          "last": 1780060557.694148,
+          "packets": 38
+        }
+      ],
+      "categories": [
+        {
+          "bytes": 5012,
+          "category": "Network services",
+          "flows": 7,
+          "ips": 2,
+          "packets": 18,
+          "ue_bytes": 0,
+          "ue_flows": 0
+        },
+        {
+          "bytes": 4840,
+          "category": "5G core & O-RAN",
+          "flows": 1,
+          "ips": 2,
+          "packets": 38,
+          "ue_bytes": 0,
+          "ue_flows": 0
+        }
+      ],
+      "flows": [
+        {
+          "application": "NGAP",
+          "bytes": 4840,
+          "category": "5G core & O-RAN",
+          "client": "192.168.100.5",
+          "client_port": 58141,
+          "duration_s": 0.000312,
+          "first": 1780060557.693836,
+          "identified_by": "protocol",
+          "packets": 38,
+          "protocol": "sctp",
+          "server": "192.168.100.21",
+          "server_port": 38412
+        },
+        {
+          "application": "DNS",
+          "bytes": 840,
+          "category": "Network services",
+          "client": "192.168.100.5",
+          "client_port": 46852,
+          "duration_s": 2.2e-05,
+          "first": 1780060557.693929,
+          "identified_by": "protocol",
+          "packets": 2,
+          "protocol": "udp",
+          "server": "195.251.124.68",
+          "server_port": 53
+        },
+        {
+          "application": "DNS",
+          "bytes": 840,
+          "category": "Network services",
+          "client": "192.168.100.5",
+          "client_port": 44614,
+          "duration_s": 4e-06,
+          "first": 1780060557.693966,
+          "identified_by": "protocol",
+          "packets": 2,
+          "protocol": "udp",
+          "server": "195.251.124.68",
+          "server_port": 53
+        },
+        {
+          "application": "DNS",
+          "bytes": 840,
+          "category": "Network services",
+          "client": "192.168.100.5",
+          "client_port": 52950,
+          "duration_s": 4e-06,
+          "first": 1780060557.693984,
+          "identified_by": "protocol",
+          "packets": 2,
+          "protocol": "udp",
+          "server": "195.251.124.68",
+          "server_port": 53
+        },
+        {
+          "application": "DNS",
+          "bytes": 768,
+          "category": "Network services",
+          "client": "192.168.100.5",
+          "client_port": 52809,
+          "duration_s": 1.2e-05,
+          "first": 1780060557.693926,
+          "identified_by": "protocol",
+          "packets": 2,
+          "protocol": "udp",
+          "server": "195.251.124.68",
+          "server_port": 53
+        },
+        {
+          "application": "DNS",
+          "bytes": 768,
+          "category": "Network services",
+          "client": "192.168.100.5",
+          "client_port": 40051,
+          "duration_s": 6e-06,
+          "first": 1780060557.69413,
+          "identified_by": "protocol",
+          "packets": 2,
+          "protocol": "udp",
+          "server": "195.251.124.68",
+          "server_port": 53
+        },
+        {
+          "application": "DNS",
+          "bytes": 484,
+          "category": "Network services",
+          "client": "192.168.100.5",
+          "client_port": 35430,
+          "duration_s": 4e-06,
+          "first": 1780060557.693971,
+          "identified_by": "protocol",
+          "packets": 4,
+          "protocol": "udp",
+          "server": "195.251.124.68",
+          "server_port": 53
+        },
+        {
+          "application": "DNS",
+          "bytes": 472,
+          "category": "Network services",
+          "client": "192.168.100.5",
+          "client_port": 47727,
+          "duration_s": 4e-06,
+          "first": 1780060557.693977,
+          "identified_by": "protocol",
+          "packets": 4,
+          "protocol": "udp",
+          "server": "195.251.124.68",
+          "server_port": 53
+        }
+      ],
+      "ips": [
+        {
+          "applications": [
+            {
+              "application": "DNS",
+              "bytes": 5012,
+              "category": "Network services",
+              "flows": 7
+            },
+            {
+              "application": "NGAP",
+              "bytes": 4840,
+              "category": "5G core & O-RAN",
+              "flows": 1
+            }
+          ],
+          "bytes": 9852,
+          "flows": 8,
+          "ip": "192.168.100.5",
+          "role": "gNB",
+          "ue": false
+        },
+        {
+          "applications": [
+            {
+              "application": "DNS",
+              "bytes": 5012,
+              "category": "Network services",
+              "flows": 7
+            }
+          ],
+          "bytes": 5012,
+          "flows": 7,
+          "ip": "195.251.124.68",
+          "role": "Unidentified",
+          "ue": false
+        },
+        {
+          "applications": [
+            {
+              "application": "NGAP",
+              "bytes": 4840,
+              "category": "5G core & O-RAN",
+              "flows": 1
+            }
+          ],
+          "bytes": 4840,
+          "flows": 1,
+          "ip": "192.168.100.21",
+          "role": "AMF",
+          "ue": false
+        }
+      ],
+      "totals": {
+        "bytes": 9852,
+        "flows": 8,
+        "frames": 56,
+        "identified_flows": 8,
+        "ipv6_frames": 0,
+        "other_frames": 2,
+        "ue_flows": 0
+      },
+      "truncated": {
+        "flows": false,
+        "ips": false
+      },
+      "version": 1
+    },
+    "findings": {
+      "findings": [
+        {
+          "count": 1,
+          "evidence": [
+            {
+              "message": "Registration request (null-scheme SUCI)",
+              "time": 1780060557.693884
+            }
+          ],
+          "explanation": "The UE identified itself with a SUCI using the null protection scheme, so its IMSI travels unconcealed and can be read by anyone on the path.",
+          "first": 1780060557.693884,
+          "last": 1780060557.693884,
+          "rule": "imsi_in_clear",
+          "severity": "high",
+          "target": {
+            "amf": "192.168.100.21",
+            "gnb": "192.168.100.5",
+            "imsi": "999700000000001",
+            "ue": "UE #1"
+          },
+          "title": "IMSI sent in clear (null-scheme SUCI)"
+        },
+        {
+          "count": 1,
+          "evidence": [
+            {
+              "message": "Security mode command (5G-EA0, 5G-IA2)",
+              "time": 1780060557.693893
+            }
+          ],
+          "explanation": "The Security Mode Command selected 5G-EA0 (null ciphering), so this UE's NAS messages are readable on the wire.",
+          "first": 1780060557.693893,
+          "last": 1780060557.693893,
+          "rule": "nas_null_ciphering",
+          "severity": "medium",
+          "target": {
+            "amf": "192.168.100.21",
+            "gnb": "192.168.100.5",
+            "imsi": "999700000000001",
+            "ue": "UE #1"
+          },
+          "title": "NAS ciphering switched off"
+        }
+      ],
+      "totals": {
+        "by_rule": {
+          "imsi_in_clear": 1,
+          "nas_null_ciphering": 1
+        },
+        "by_severity": {
+          "high": 1,
+          "low": 0,
+          "medium": 1
+        },
+        "findings": 2
+      },
+      "truncated": false,
+      "version": 1
+    },
     "ip_role_details": {
       "192.168.100.21": {
         "confidence": 0.95,
@@ -46,11 +337,359 @@
         ]
       }
     ],
+    "signalling": {
+      "failures": [],
+      "messages": [
+        {
+          "count": 6,
+          "failures": 0,
+          "first": 1780060557.693896,
+          "last": 1780060557.693916,
+          "message": "NAS (ciphered)",
+          "protocol": "NAS-5GS"
+        },
+        {
+          "count": 1,
+          "failures": 0,
+          "first": 1780060557.693887,
+          "last": 1780060557.693887,
+          "message": "Authentication request",
+          "protocol": "NAS-5GS"
+        },
+        {
+          "count": 1,
+          "failures": 0,
+          "first": 1780060557.69389,
+          "last": 1780060557.69389,
+          "message": "Authentication response",
+          "protocol": "NAS-5GS"
+        },
+        {
+          "count": 1,
+          "failures": 0,
+          "first": 1780060557.693884,
+          "last": 1780060557.693884,
+          "message": "Registration request",
+          "protocol": "NAS-5GS"
+        },
+        {
+          "count": 1,
+          "failures": 0,
+          "first": 1780060557.693893,
+          "last": 1780060557.693893,
+          "message": "Security mode command",
+          "protocol": "NAS-5GS"
+        },
+        {
+          "count": 4,
+          "failures": 0,
+          "first": 1780060557.69389,
+          "last": 1780060557.693909,
+          "message": "UplinkNASTransport",
+          "protocol": "NGAP"
+        },
+        {
+          "count": 3,
+          "failures": 0,
+          "first": 1780060557.693887,
+          "last": 1780060557.693912,
+          "message": "DownlinkNASTransport",
+          "protocol": "NGAP"
+        },
+        {
+          "count": 1,
+          "failures": 0,
+          "first": 1780060557.6939,
+          "last": 1780060557.6939,
+          "message": "InitialContextSetup",
+          "protocol": "NGAP"
+        },
+        {
+          "count": 1,
+          "failures": 0,
+          "first": 1780060557.693903,
+          "last": 1780060557.693903,
+          "message": "InitialContextSetup (successful outcome)",
+          "protocol": "NGAP"
+        },
+        {
+          "count": 1,
+          "failures": 0,
+          "first": 1780060557.693884,
+          "last": 1780060557.693884,
+          "message": "InitialUEMessage",
+          "protocol": "NGAP"
+        },
+        {
+          "count": 1,
+          "failures": 0,
+          "first": 1780060557.693873,
+          "last": 1780060557.693873,
+          "message": "NGSetup",
+          "protocol": "NGAP"
+        },
+        {
+          "count": 1,
+          "failures": 0,
+          "first": 1780060557.693879,
+          "last": 1780060557.693879,
+          "message": "NGSetup (successful outcome)",
+          "protocol": "NGAP"
+        },
+        {
+          "count": 1,
+          "failures": 0,
+          "first": 1780060557.693916,
+          "last": 1780060557.693916,
+          "message": "PDUSessionResourceSetup",
+          "protocol": "NGAP"
+        },
+        {
+          "count": 1,
+          "failures": 0,
+          "first": 1780060557.693922,
+          "last": 1780060557.693922,
+          "message": "PDUSessionResourceSetup (successful outcome)",
+          "protocol": "NGAP"
+        }
+      ],
+      "pairs": [
+        {
+          "count": 8,
+          "dst": "192.168.100.21",
+          "failures": 0,
+          "first": 1780060557.693873,
+          "last": 1780060557.693922,
+          "messages": {
+            "InitialContextSetup (successful outcome)": 1,
+            "InitialUEMessage": 1,
+            "NGSetup": 1,
+            "PDUSessionResourceSetup (successful outcome)": 1,
+            "UplinkNASTransport": 4
+          },
+          "protocol": "NGAP",
+          "src": "192.168.100.5"
+        },
+        {
+          "count": 6,
+          "dst": "192.168.100.5",
+          "failures": 0,
+          "first": 1780060557.693879,
+          "last": 1780060557.693916,
+          "messages": {
+            "DownlinkNASTransport": 3,
+            "InitialContextSetup": 1,
+            "NGSetup (successful outcome)": 1,
+            "PDUSessionResourceSetup": 1
+          },
+          "protocol": "NGAP",
+          "src": "192.168.100.21"
+        },
+        {
+          "count": 5,
+          "dst": "192.168.100.5",
+          "failures": 0,
+          "first": 1780060557.693887,
+          "last": 1780060557.693916,
+          "messages": {
+            "Authentication request": 1,
+            "NAS (ciphered)": 3,
+            "Security mode command": 1
+          },
+          "protocol": "NAS-5GS",
+          "src": "192.168.100.21"
+        },
+        {
+          "count": 5,
+          "dst": "192.168.100.21",
+          "failures": 0,
+          "first": 1780060557.693884,
+          "last": 1780060557.693909,
+          "messages": {
+            "Authentication response": 1,
+            "NAS (ciphered)": 3,
+            "Registration request": 1
+          },
+          "protocol": "NAS-5GS",
+          "src": "192.168.100.5"
+        }
+      ],
+      "procedure_summary": [
+        {
+          "failure": 0,
+          "incomplete": 0,
+          "procedure": "Authentication",
+          "reject": 0,
+          "success": 1,
+          "unknown": 0
+        },
+        {
+          "failure": 0,
+          "incomplete": 0,
+          "procedure": "NG Setup",
+          "reject": 0,
+          "success": 1,
+          "unknown": 0
+        },
+        {
+          "failure": 0,
+          "incomplete": 0,
+          "procedure": "Security Mode",
+          "reject": 0,
+          "success": 0,
+          "unknown": 1
+        },
+        {
+          "failure": 0,
+          "incomplete": 0,
+          "procedure": "UE Registration",
+          "reject": 0,
+          "success": 0,
+          "unknown": 1
+        }
+      ],
+      "procedures": [
+        {
+          "dst": "192.168.100.21",
+          "duration_ms": 0.006,
+          "procedure": "NG Setup",
+          "result": "success",
+          "src": "192.168.100.5",
+          "start": 1780060557.693873
+        },
+        {
+          "dst": "192.168.100.21",
+          "procedure": "UE Registration",
+          "result": "unknown",
+          "src": "192.168.100.5",
+          "start": 1780060557.693884,
+          "ue": "UE #1"
+        },
+        {
+          "dst": "192.168.100.5",
+          "duration_ms": 0.003,
+          "procedure": "Authentication",
+          "result": "success",
+          "src": "192.168.100.21",
+          "start": 1780060557.693887,
+          "ue": "UE #1"
+        },
+        {
+          "dst": "192.168.100.5",
+          "procedure": "Security Mode",
+          "result": "unknown",
+          "src": "192.168.100.21",
+          "start": 1780060557.693893,
+          "ue": "UE #1"
+        }
+      ],
+      "sbi": [],
+      "totals": {
+        "failures": 0,
+        "messages": 24,
+        "procedures": 4,
+        "sbi_requests": 0,
+        "ues": 1
+      },
+      "truncated": {
+        "failures": false,
+        "procedures": false,
+        "ue_messages": false,
+        "ues": false
+      },
+      "ues": [
+        {
+          "amf": "192.168.100.21",
+          "amf_ue_ngap_id": "12",
+          "ciphered_count": 6,
+          "first": 1780060557.693884,
+          "gnb": "192.168.100.5",
+          "imsi": "999700000000001",
+          "label": "UE #1",
+          "last": 1780060557.693922,
+          "message_count": 12,
+          "ran_ue_ngap_id": "1",
+          "timeline": [
+            {
+              "direction": "UL",
+              "nas": "Registration request",
+              "ngap": "InitialUEMessage",
+              "time": 1780060557.693884
+            },
+            {
+              "direction": "DL",
+              "nas": "Authentication request",
+              "ngap": "DownlinkNASTransport",
+              "time": 1780060557.693887
+            },
+            {
+              "direction": "UL",
+              "nas": "Authentication response",
+              "ngap": "UplinkNASTransport",
+              "time": 1780060557.69389
+            },
+            {
+              "direction": "DL",
+              "nas": "Security mode command",
+              "ngap": "DownlinkNASTransport",
+              "time": 1780060557.693893
+            },
+            {
+              "direction": "UL",
+              "nas": "NAS (ciphered)",
+              "ngap": "UplinkNASTransport",
+              "time": 1780060557.693896
+            },
+            {
+              "direction": "DL",
+              "nas": "NAS (ciphered)",
+              "ngap": "InitialContextSetup",
+              "time": 1780060557.6939
+            },
+            {
+              "direction": "UL",
+              "ngap": "InitialContextSetup (successful outcome)",
+              "time": 1780060557.693903
+            },
+            {
+              "direction": "UL",
+              "nas": "NAS (ciphered)",
+              "ngap": "UplinkNASTransport",
+              "time": 1780060557.693909
+            },
+            {
+              "direction": "UL",
+              "nas": "NAS (ciphered)",
+              "ngap": "UplinkNASTransport",
+              "time": 1780060557.693909
+            },
+            {
+              "direction": "DL",
+              "nas": "NAS (ciphered)",
+              "ngap": "DownlinkNASTransport",
+              "time": 1780060557.693912
+            },
+            {
+              "direction": "DL",
+              "nas": "NAS (ciphered)",
+              "ngap": "PDUSessionResourceSetup",
+              "time": 1780060557.693916
+            },
+            {
+              "direction": "UL",
+              "ngap": "PDUSessionResourceSetup (successful outcome)",
+              "time": 1780060557.693922
+            }
+          ]
+        }
+      ],
+      "version": 1
+    },
     "status": "success",
     "total_classified": 3
   },
   "recorded_with": {
-    "tshark": "4.6"
+    "tshark": "5.0"
   },
   "same_output_with": [
     {

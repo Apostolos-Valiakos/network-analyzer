@@ -55,7 +55,12 @@ def run_core_analysis(pcap_path: str, model_name: str, pipeline_label: str) -> d
         "total_packets": analysis_result["total_packets"],
         "graph": build_graph_json(analysis_result["conversations"]),
         "roles": report.get("ip_roles", {}),
+        # Confidence and reasoning per IP, for the Analyze page and History.
+        "role_details": report.get("ip_role_details", {}),
     }
+    for key in ("signalling", "applications", "findings"):
+        if key in report:
+            result[key] = report[key]
     if report.get("warnings"):
         result["warnings"] = list(report["warnings"])
     return result

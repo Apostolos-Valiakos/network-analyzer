@@ -78,6 +78,14 @@ def _ensure_timescale() -> None:
         db.session.execute(
             db.text("SELECT create_hypertable('flow_statistics', 'ts', if_not_exists => TRUE);")
         )
+        # migrate_data: the table may already hold rows if TimescaleDB was
+        # installed after the first alerts arrived.
+        db.session.execute(
+            db.text(
+                "SELECT create_hypertable('jamming_alerts', 'ts', "
+                "if_not_exists => TRUE, migrate_data => TRUE);"
+            )
+        )
         db.session.commit()
         print("TimescaleDB initialized successfully.")
     except Exception as e:

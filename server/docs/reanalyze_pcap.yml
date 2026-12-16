@@ -1,0 +1,94 @@
+tags:
+  - History
+summary: Re-analyse a stored capture
+description: >
+  Runs the analysis of an uploaded capture again (traffic graph, roles, the
+  5G signalling report), stores the new result in place of the old one and
+  returns it. Use it after an engine update: results stored before then lack
+  newer keys such as "signalling".
+
+  Rate limit: 5 requests per minute per authenticated user.
+produces:
+  - application/json
+security:
+  - Bearer: []
+parameters:
+  - in: path
+    name: pcap_id
+    type: string
+    required: true
+    description: Id of the capture in History (GET /v1/history/pcaps).
+responses:
+  200:
+    description: The new stored result (as GET /v1/history/pcap/{pcap_id}/result returns it).
+    schema:
+      type: object
+      properties:
+        total_packets:
+          type: integer
+        graph:
+          type: object
+          description: Nodes and links of the conversation graph.
+        roles:
+          type: object
+          description: Map of IP address to role.
+          additionalProperties:
+            type: string
+        role_details:
+          type: object
+          description: Map of IP address to {role, confidence, reasoning}.
+        signalling:
+          type: object
+          description: >
+            The 5G signalling report, as in POST /automated-analysis (omitted,
+            with a warning, when it could not be computed). Holds subscriber
+            identifiers (imsi).
+        applications:
+          type: object
+          description: >
+            Application identification, as in POST /run_pipeline (UE traffic
+            only by category).
+        findings:
+          type: object
+          description: >
+            Security findings, as in POST /run_pipeline (one per rule and
+            target, most severe first).
+        warnings:
+          type: array
+          description: Only present when part of the work failed while the rest succeeded.
+          items:
+            type: string
+  403:
+    description: The capture belongs to another user.
+    schema:
+      type: object
+      properties:
+        error:
+          type: string
+          example: "Access denied"
+  404:
+    description: No capture with this id.
+    schema:
+      type: object
+      properties:
+        error:
+          type: string
+          example: "Not found"
+  410:
+    description: The capture's file is no longer on disk.
+    schema:
+      type: object
+      properties:
+        error:
+          type: string
+          example: "File no longer exists on disk"
+  429:
+    description: Rate limit exceeded — more than 5 requests per minute.
+  500:
+    description: The analysis failed; the capture is marked ERROR and its earlier result is kept.
+    schema:
+      type: object
+      properties:
+        error:
+          type: string
+          example: "Analysis failed"

@@ -1,0 +1,1374 @@
+{
+  "version": 1,
+  "_comment": "Application rules for the backend DPI (applications_report.py). Domains match the server name (TLS/QUIC SNI), the HTTP Host or a DNS answer, by suffix; the longest suffix wins. Protocols match tshark layer names; ports are the last fallback. APP_RULES_FILE can name a file in this format whose entries are tried first.",
+  "categories": [
+    "Video streaming",
+    "Music & audio",
+    "Social media",
+    "Messaging & calls",
+    "Collaboration & office",
+    "Cloud & CDN",
+    "Software updates",
+    "Remote access",
+    "Web & search",
+    "Gaming",
+    "Network services",
+    "5G core & O-RAN"
+  ],
+  "domains": [
+    {
+      "suffix": "youtube.com",
+      "application": "YouTube",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "googlevideo.com",
+      "application": "YouTube",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "ytimg.com",
+      "application": "YouTube",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "youtu.be",
+      "application": "YouTube",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "youtube-nocookie.com",
+      "application": "YouTube",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "netflix.com",
+      "application": "Netflix",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "nflxvideo.net",
+      "application": "Netflix",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "nflximg.net",
+      "application": "Netflix",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "nflxext.com",
+      "application": "Netflix",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "nflxso.net",
+      "application": "Netflix",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "primevideo.com",
+      "application": "Prime Video",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "aiv-cdn.net",
+      "application": "Prime Video",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "aiv-delivery.net",
+      "application": "Prime Video",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "disneyplus.com",
+      "application": "Disney+",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "dssott.com",
+      "application": "Disney+",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "bamgrid.com",
+      "application": "Disney+",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "twitch.tv",
+      "application": "Twitch",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "ttvnw.net",
+      "application": "Twitch",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "jtvnw.net",
+      "application": "Twitch",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "vimeo.com",
+      "application": "Vimeo",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "vimeocdn.com",
+      "application": "Vimeo",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "dailymotion.com",
+      "application": "Dailymotion",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "dmcdn.net",
+      "application": "Dailymotion",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "max.com",
+      "application": "HBO Max",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "hbomax.com",
+      "application": "HBO Max",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "hulu.com",
+      "application": "Hulu",
+      "category": "Video streaming"
+    },
+    {
+      "suffix": "spotify.com",
+      "application": "Spotify",
+      "category": "Music & audio"
+    },
+    {
+      "suffix": "scdn.co",
+      "application": "Spotify",
+      "category": "Music & audio"
+    },
+    {
+      "suffix": "spotifycdn.com",
+      "application": "Spotify",
+      "category": "Music & audio"
+    },
+    {
+      "suffix": "spotifycdn.net",
+      "application": "Spotify",
+      "category": "Music & audio"
+    },
+    {
+      "suffix": "deezer.com",
+      "application": "Deezer",
+      "category": "Music & audio"
+    },
+    {
+      "suffix": "dzcdn.net",
+      "application": "Deezer",
+      "category": "Music & audio"
+    },
+    {
+      "suffix": "music.apple.com",
+      "application": "Apple Music",
+      "category": "Music & audio"
+    },
+    {
+      "suffix": "soundcloud.com",
+      "application": "SoundCloud",
+      "category": "Music & audio"
+    },
+    {
+      "suffix": "sndcdn.com",
+      "application": "SoundCloud",
+      "category": "Music & audio"
+    },
+    {
+      "suffix": "tidal.com",
+      "application": "Tidal",
+      "category": "Music & audio"
+    },
+    {
+      "suffix": "facebook.com",
+      "application": "Facebook",
+      "category": "Social media"
+    },
+    {
+      "suffix": "fbcdn.net",
+      "application": "Facebook",
+      "category": "Social media"
+    },
+    {
+      "suffix": "facebook.net",
+      "application": "Facebook",
+      "category": "Social media"
+    },
+    {
+      "suffix": "fb.com",
+      "application": "Facebook",
+      "category": "Social media"
+    },
+    {
+      "suffix": "instagram.com",
+      "application": "Instagram",
+      "category": "Social media"
+    },
+    {
+      "suffix": "cdninstagram.com",
+      "application": "Instagram",
+      "category": "Social media"
+    },
+    {
+      "suffix": "x.com",
+      "application": "X (Twitter)",
+      "category": "Social media"
+    },
+    {
+      "suffix": "twitter.com",
+      "application": "X (Twitter)",
+      "category": "Social media"
+    },
+    {
+      "suffix": "twimg.com",
+      "application": "X (Twitter)",
+      "category": "Social media"
+    },
+    {
+      "suffix": "t.co",
+      "application": "X (Twitter)",
+      "category": "Social media"
+    },
+    {
+      "suffix": "linkedin.com",
+      "application": "LinkedIn",
+      "category": "Social media"
+    },
+    {
+      "suffix": "licdn.com",
+      "application": "LinkedIn",
+      "category": "Social media"
+    },
+    {
+      "suffix": "tiktok.com",
+      "application": "TikTok",
+      "category": "Social media"
+    },
+    {
+      "suffix": "tiktokcdn.com",
+      "application": "TikTok",
+      "category": "Social media"
+    },
+    {
+      "suffix": "tiktokv.com",
+      "application": "TikTok",
+      "category": "Social media"
+    },
+    {
+      "suffix": "byteoversea.com",
+      "application": "TikTok",
+      "category": "Social media"
+    },
+    {
+      "suffix": "snapchat.com",
+      "application": "Snapchat",
+      "category": "Social media"
+    },
+    {
+      "suffix": "sc-cdn.net",
+      "application": "Snapchat",
+      "category": "Social media"
+    },
+    {
+      "suffix": "reddit.com",
+      "application": "Reddit",
+      "category": "Social media"
+    },
+    {
+      "suffix": "redditmedia.com",
+      "application": "Reddit",
+      "category": "Social media"
+    },
+    {
+      "suffix": "redditstatic.com",
+      "application": "Reddit",
+      "category": "Social media"
+    },
+    {
+      "suffix": "redd.it",
+      "application": "Reddit",
+      "category": "Social media"
+    },
+    {
+      "suffix": "pinterest.com",
+      "application": "Pinterest",
+      "category": "Social media"
+    },
+    {
+      "suffix": "pinimg.com",
+      "application": "Pinterest",
+      "category": "Social media"
+    },
+    {
+      "suffix": "threads.net",
+      "application": "Threads",
+      "category": "Social media"
+    },
+    {
+      "suffix": "whatsapp.com",
+      "application": "WhatsApp",
+      "category": "Messaging & calls"
+    },
+    {
+      "suffix": "whatsapp.net",
+      "application": "WhatsApp",
+      "category": "Messaging & calls"
+    },
+    {
+      "suffix": "telegram.org",
+      "application": "Telegram",
+      "category": "Messaging & calls"
+    },
+    {
+      "suffix": "t.me",
+      "application": "Telegram",
+      "category": "Messaging & calls"
+    },
+    {
+      "suffix": "signal.org",
+      "application": "Signal",
+      "category": "Messaging & calls"
+    },
+    {
+      "suffix": "viber.com",
+      "application": "Viber",
+      "category": "Messaging & calls"
+    },
+    {
+      "suffix": "skype.com",
+      "application": "Skype",
+      "category": "Messaging & calls"
+    },
+    {
+      "suffix": "skypeassets.com",
+      "application": "Skype",
+      "category": "Messaging & calls"
+    },
+    {
+      "suffix": "messenger.com",
+      "application": "Messenger",
+      "category": "Messaging & calls"
+    },
+    {
+      "suffix": "discord.com",
+      "application": "Discord",
+      "category": "Messaging & calls"
+    },
+    {
+      "suffix": "discord.gg",
+      "application": "Discord",
+      "category": "Messaging & calls"
+    },
+    {
+      "suffix": "discordapp.com",
+      "application": "Discord",
+      "category": "Messaging & calls"
+    },
+    {
+      "suffix": "discordapp.net",
+      "application": "Discord",
+      "category": "Messaging & calls"
+    },
+    {
+      "suffix": "zoom.us",
+      "application": "Zoom",
+      "category": "Messaging & calls"
+    },
+    {
+      "suffix": "zoom.com",
+      "application": "Zoom",
+      "category": "Messaging & calls"
+    },
+    {
+      "suffix": "slack.com",
+      "application": "Slack",
+      "category": "Messaging & calls"
+    },
+    {
+      "suffix": "slack-edge.com",
+      "application": "Slack",
+      "category": "Messaging & calls"
+    },
+    {
+      "suffix": "webex.com",
+      "application": "Webex",
+      "category": "Messaging & calls"
+    },
+    {
+      "suffix": "office.com",
+      "application": "Microsoft 365",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "office.net",
+      "application": "Microsoft 365",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "office365.com",
+      "application": "Microsoft 365",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "microsoftonline.com",
+      "application": "Microsoft 365",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "sharepoint.com",
+      "application": "Microsoft 365",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "outlook.com",
+      "application": "Microsoft 365",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "live.com",
+      "application": "Microsoft 365",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "teams.microsoft.com",
+      "application": "Microsoft 365",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "onenote.com",
+      "application": "Microsoft 365",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "docs.google.com",
+      "application": "Google Workspace",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "drive.google.com",
+      "application": "Google Workspace",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "mail.google.com",
+      "application": "Google Workspace",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "meet.google.com",
+      "application": "Google Workspace",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "calendar.google.com",
+      "application": "Google Workspace",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "atlassian.com",
+      "application": "Atlassian",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "atlassian.net",
+      "application": "Atlassian",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "jira.com",
+      "application": "Atlassian",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "bitbucket.org",
+      "application": "Atlassian",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "trello.com",
+      "application": "Trello",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "github.com",
+      "application": "GitHub",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "githubusercontent.com",
+      "application": "GitHub",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "githubassets.com",
+      "application": "GitHub",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "gitlab.com",
+      "application": "GitLab",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "notion.so",
+      "application": "Notion",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "figma.com",
+      "application": "Figma",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "dropbox.com",
+      "application": "Dropbox",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "dropboxapi.com",
+      "application": "Dropbox",
+      "category": "Collaboration & office"
+    },
+    {
+      "suffix": "amazonaws.com",
+      "application": "Amazon Web Services",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "cloudfront.net",
+      "application": "Amazon Web Services",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "akamai.net",
+      "application": "Akamai",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "akamaiedge.net",
+      "application": "Akamai",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "akamaized.net",
+      "application": "Akamai",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "akamaihd.net",
+      "application": "Akamai",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "edgekey.net",
+      "application": "Akamai",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "edgesuite.net",
+      "application": "Akamai",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "cloudflare.com",
+      "application": "Cloudflare",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "cloudflare.net",
+      "application": "Cloudflare",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "fastly.net",
+      "application": "Fastly",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "fastly.com",
+      "application": "Fastly",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "fastlylb.net",
+      "application": "Fastly",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "azureedge.net",
+      "application": "Microsoft Azure",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "azure.com",
+      "application": "Microsoft Azure",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "windows.net",
+      "application": "Microsoft Azure",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "azurefd.net",
+      "application": "Microsoft Azure",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "trafficmanager.net",
+      "application": "Microsoft Azure",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "microsoft.com",
+      "application": "Microsoft",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "msedge.net",
+      "application": "Microsoft",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "live.net",
+      "application": "Microsoft",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "googleapis.com",
+      "application": "Google Cloud",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "gstatic.com",
+      "application": "Google Cloud",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "googleusercontent.com",
+      "application": "Google Cloud",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "appspot.com",
+      "application": "Google Cloud",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "apple.com",
+      "application": "Apple",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "icloud.com",
+      "application": "Apple",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "icloud-content.com",
+      "application": "Apple",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "aaplimg.com",
+      "application": "Apple",
+      "category": "Cloud & CDN"
+    },
+    {
+      "suffix": "windowsupdate.com",
+      "application": "Windows Update",
+      "category": "Software updates"
+    },
+    {
+      "suffix": "update.microsoft.com",
+      "application": "Windows Update",
+      "category": "Software updates"
+    },
+    {
+      "suffix": "delivery.mp.microsoft.com",
+      "application": "Windows Update",
+      "category": "Software updates"
+    },
+    {
+      "suffix": "ubuntu.com",
+      "application": "Ubuntu",
+      "category": "Software updates"
+    },
+    {
+      "suffix": "canonical.com",
+      "application": "Ubuntu",
+      "category": "Software updates"
+    },
+    {
+      "suffix": "snapcraft.io",
+      "application": "Ubuntu",
+      "category": "Software updates"
+    },
+    {
+      "suffix": "debian.org",
+      "application": "Debian",
+      "category": "Software updates"
+    },
+    {
+      "suffix": "fedoraproject.org",
+      "application": "Fedora",
+      "category": "Software updates"
+    },
+    {
+      "suffix": "swcdn.apple.com",
+      "application": "Apple updates",
+      "category": "Software updates"
+    },
+    {
+      "suffix": "mzstatic.com",
+      "application": "Apple updates",
+      "category": "Software updates"
+    },
+    {
+      "suffix": "gvt1.com",
+      "application": "Google updates",
+      "category": "Software updates"
+    },
+    {
+      "suffix": "gvt2.com",
+      "application": "Google updates",
+      "category": "Software updates"
+    },
+    {
+      "suffix": "visualstudio.com",
+      "application": "Visual Studio",
+      "category": "Software updates"
+    },
+    {
+      "suffix": "vscode-cdn.net",
+      "application": "Visual Studio",
+      "category": "Software updates"
+    },
+    {
+      "suffix": "vsassets.io",
+      "application": "Visual Studio",
+      "category": "Software updates"
+    },
+    {
+      "suffix": "npmjs.org",
+      "application": "Package registries",
+      "category": "Software updates"
+    },
+    {
+      "suffix": "npmjs.com",
+      "application": "Package registries",
+      "category": "Software updates"
+    },
+    {
+      "suffix": "pypi.org",
+      "application": "Package registries",
+      "category": "Software updates"
+    },
+    {
+      "suffix": "pythonhosted.org",
+      "application": "Package registries",
+      "category": "Software updates"
+    },
+    {
+      "suffix": "docker.io",
+      "application": "Package registries",
+      "category": "Software updates"
+    },
+    {
+      "suffix": "docker.com",
+      "application": "Package registries",
+      "category": "Software updates"
+    },
+    {
+      "suffix": "ghcr.io",
+      "application": "Package registries",
+      "category": "Software updates"
+    },
+    {
+      "suffix": "anydesk.com",
+      "application": "AnyDesk",
+      "category": "Remote access"
+    },
+    {
+      "suffix": "teamviewer.com",
+      "application": "TeamViewer",
+      "category": "Remote access"
+    },
+    {
+      "suffix": "rustdesk.com",
+      "application": "RustDesk",
+      "category": "Remote access"
+    },
+    {
+      "suffix": "logmein.com",
+      "application": "LogMeIn",
+      "category": "Remote access"
+    },
+    {
+      "suffix": "splashtop.com",
+      "application": "Splashtop",
+      "category": "Remote access"
+    },
+    {
+      "suffix": "google.com",
+      "application": "Google Search",
+      "category": "Web & search"
+    },
+    {
+      "suffix": "bing.com",
+      "application": "Bing",
+      "category": "Web & search"
+    },
+    {
+      "suffix": "duckduckgo.com",
+      "application": "DuckDuckGo",
+      "category": "Web & search"
+    },
+    {
+      "suffix": "yahoo.com",
+      "application": "Yahoo",
+      "category": "Web & search"
+    },
+    {
+      "suffix": "wikipedia.org",
+      "application": "Wikipedia",
+      "category": "Web & search"
+    },
+    {
+      "suffix": "wikimedia.org",
+      "application": "Wikipedia",
+      "category": "Web & search"
+    },
+    {
+      "suffix": "msn.com",
+      "application": "MSN",
+      "category": "Web & search"
+    },
+    {
+      "suffix": "steampowered.com",
+      "application": "Steam",
+      "category": "Gaming"
+    },
+    {
+      "suffix": "steamcommunity.com",
+      "application": "Steam",
+      "category": "Gaming"
+    },
+    {
+      "suffix": "steamcontent.com",
+      "application": "Steam",
+      "category": "Gaming"
+    },
+    {
+      "suffix": "steamstatic.com",
+      "application": "Steam",
+      "category": "Gaming"
+    },
+    {
+      "suffix": "epicgames.com",
+      "application": "Epic Games",
+      "category": "Gaming"
+    },
+    {
+      "suffix": "riotgames.com",
+      "application": "Riot Games",
+      "category": "Gaming"
+    },
+    {
+      "suffix": "xboxlive.com",
+      "application": "Xbox Live",
+      "category": "Gaming"
+    },
+    {
+      "suffix": "playstation.net",
+      "application": "PlayStation Network",
+      "category": "Gaming"
+    },
+    {
+      "suffix": "playstation.com",
+      "application": "PlayStation Network",
+      "category": "Gaming"
+    },
+    {
+      "suffix": "ea.com",
+      "application": "EA",
+      "category": "Gaming"
+    },
+    {
+      "suffix": "battle.net",
+      "application": "Battle.net",
+      "category": "Gaming"
+    },
+    {
+      "suffix": "blizzard.com",
+      "application": "Battle.net",
+      "category": "Gaming"
+    },
+    {
+      "suffix": "roblox.com",
+      "application": "Roblox",
+      "category": "Gaming"
+    },
+    {
+      "suffix": "rbxcdn.com",
+      "application": "Roblox",
+      "category": "Gaming"
+    },
+    {
+      "suffix": "minecraft.net",
+      "application": "Minecraft",
+      "category": "Gaming"
+    },
+    {
+      "suffix": "dns.google",
+      "application": "Google DNS",
+      "category": "Network services"
+    },
+    {
+      "suffix": "cloudflare-dns.com",
+      "application": "Cloudflare DNS",
+      "category": "Network services"
+    },
+    {
+      "suffix": "one.one.one.one",
+      "application": "Cloudflare DNS",
+      "category": "Network services"
+    },
+    {
+      "suffix": "pool.ntp.org",
+      "application": "Time sync",
+      "category": "Network services"
+    },
+    {
+      "suffix": "time.windows.com",
+      "application": "Time sync",
+      "category": "Network services"
+    },
+    {
+      "suffix": "time.apple.com",
+      "application": "Time sync",
+      "category": "Network services"
+    },
+    {
+      "suffix": "msftconnecttest.com",
+      "application": "Connectivity check",
+      "category": "Network services"
+    },
+    {
+      "suffix": "msftncsi.com",
+      "application": "Connectivity check",
+      "category": "Network services"
+    },
+    {
+      "suffix": "connectivitycheck.gstatic.com",
+      "application": "Connectivity check",
+      "category": "Network services"
+    },
+    {
+      "suffix": "captive.apple.com",
+      "application": "Connectivity check",
+      "category": "Network services"
+    },
+    {
+      "suffix": "ocsp.digicert.com",
+      "application": "Certificate checks",
+      "category": "Network services"
+    },
+    {
+      "suffix": "crl3.digicert.com",
+      "application": "Certificate checks",
+      "category": "Network services"
+    },
+    {
+      "suffix": "crl4.digicert.com",
+      "application": "Certificate checks",
+      "category": "Network services"
+    },
+    {
+      "suffix": "ocsp.pki.goog",
+      "application": "Certificate checks",
+      "category": "Network services"
+    },
+    {
+      "suffix": "ocsp.sectigo.com",
+      "application": "Certificate checks",
+      "category": "Network services"
+    },
+    {
+      "suffix": "o.lencr.org",
+      "application": "Certificate checks",
+      "category": "Network services"
+    },
+    {
+      "suffix": "ocsp.globalsign.com",
+      "application": "Certificate checks",
+      "category": "Network services"
+    },
+    {
+      "suffix": "ocsp.msocsp.com",
+      "application": "Certificate checks",
+      "category": "Network services"
+    },
+    {
+      "suffix": "3gppnetwork.org",
+      "application": "5G core (SBI)",
+      "category": "5G core & O-RAN"
+    }
+  ],
+  "protocols": [
+    {
+      "protocol": "ngap",
+      "application": "NGAP",
+      "category": "5G core & O-RAN"
+    },
+    {
+      "protocol": "e2ap",
+      "application": "E2AP",
+      "category": "5G core & O-RAN"
+    },
+    {
+      "protocol": "pfcp",
+      "application": "PFCP",
+      "category": "5G core & O-RAN"
+    },
+    {
+      "protocol": "gtpv2",
+      "application": "GTPv2-C",
+      "category": "5G core & O-RAN"
+    },
+    {
+      "protocol": "f1ap",
+      "application": "F1AP",
+      "category": "5G core & O-RAN"
+    },
+    {
+      "protocol": "e1ap",
+      "application": "E1AP",
+      "category": "5G core & O-RAN"
+    },
+    {
+      "protocol": "dns",
+      "application": "DNS",
+      "category": "Network services"
+    },
+    {
+      "protocol": "mdns",
+      "application": "mDNS",
+      "category": "Network services"
+    },
+    {
+      "protocol": "llmnr",
+      "application": "LLMNR",
+      "category": "Network services"
+    },
+    {
+      "protocol": "nbns",
+      "application": "NetBIOS",
+      "category": "Network services"
+    },
+    {
+      "protocol": "nbdgm",
+      "application": "NetBIOS",
+      "category": "Network services"
+    },
+    {
+      "protocol": "nbss",
+      "application": "NetBIOS",
+      "category": "Network services"
+    },
+    {
+      "protocol": "ssdp",
+      "application": "SSDP",
+      "category": "Network services"
+    },
+    {
+      "protocol": "dhcp",
+      "application": "DHCP",
+      "category": "Network services"
+    },
+    {
+      "protocol": "ntp",
+      "application": "NTP",
+      "category": "Network services"
+    },
+    {
+      "protocol": "stun",
+      "application": "STUN",
+      "category": "Network services"
+    },
+    {
+      "protocol": "snmp",
+      "application": "SNMP",
+      "category": "Network services"
+    },
+    {
+      "protocol": "syslog",
+      "application": "Syslog",
+      "category": "Network services"
+    },
+    {
+      "protocol": "capwap",
+      "application": "CAPWAP",
+      "category": "Network services"
+    },
+    {
+      "protocol": "ospf",
+      "application": "OSPF",
+      "category": "Network services"
+    },
+    {
+      "protocol": "igmp",
+      "application": "IGMP",
+      "category": "Network services"
+    },
+    {
+      "protocol": "icmp",
+      "application": "ICMP",
+      "category": "Network services"
+    },
+    {
+      "protocol": "radius",
+      "application": "RADIUS",
+      "category": "Network services"
+    },
+    {
+      "protocol": "ldap",
+      "application": "LDAP",
+      "category": "Network services"
+    },
+    {
+      "protocol": "kerberos",
+      "application": "Kerberos",
+      "category": "Network services"
+    },
+    {
+      "protocol": "smb",
+      "application": "SMB",
+      "category": "Network services"
+    },
+    {
+      "protocol": "smb2",
+      "application": "SMB",
+      "category": "Network services"
+    },
+    {
+      "protocol": "ssh",
+      "application": "SSH",
+      "category": "Remote access"
+    },
+    {
+      "protocol": "rdp",
+      "application": "RDP",
+      "category": "Remote access"
+    },
+    {
+      "protocol": "vnc",
+      "application": "VNC",
+      "category": "Remote access"
+    },
+    {
+      "protocol": "sip",
+      "application": "SIP",
+      "category": "Messaging & calls"
+    }
+  ],
+  "ports": [
+    {
+      "transport": "tcp",
+      "port": 22,
+      "application": "SSH",
+      "category": "Remote access"
+    },
+    {
+      "transport": "tcp",
+      "port": 3389,
+      "application": "RDP",
+      "category": "Remote access"
+    },
+    {
+      "transport": "tcp",
+      "port": 5900,
+      "application": "VNC",
+      "category": "Remote access"
+    },
+    {
+      "transport": "tcp",
+      "port": 7070,
+      "application": "AnyDesk",
+      "category": "Remote access"
+    },
+    {
+      "transport": "tcp",
+      "port": 5938,
+      "application": "TeamViewer",
+      "category": "Remote access"
+    },
+    {
+      "transport": "udp",
+      "port": 53,
+      "application": "DNS",
+      "category": "Network services"
+    },
+    {
+      "transport": "tcp",
+      "port": 53,
+      "application": "DNS",
+      "category": "Network services"
+    },
+    {
+      "transport": "udp",
+      "port": 123,
+      "application": "NTP",
+      "category": "Network services"
+    },
+    {
+      "transport": "udp",
+      "port": 67,
+      "application": "DHCP",
+      "category": "Network services"
+    },
+    {
+      "transport": "udp",
+      "port": 68,
+      "application": "DHCP",
+      "category": "Network services"
+    },
+    {
+      "transport": "udp",
+      "port": 5353,
+      "application": "mDNS",
+      "category": "Network services"
+    },
+    {
+      "transport": "udp",
+      "port": 5355,
+      "application": "LLMNR",
+      "category": "Network services"
+    },
+    {
+      "transport": "udp",
+      "port": 137,
+      "application": "NetBIOS",
+      "category": "Network services"
+    },
+    {
+      "transport": "udp",
+      "port": 138,
+      "application": "NetBIOS",
+      "category": "Network services"
+    },
+    {
+      "transport": "tcp",
+      "port": 139,
+      "application": "NetBIOS",
+      "category": "Network services"
+    },
+    {
+      "transport": "tcp",
+      "port": 445,
+      "application": "SMB",
+      "category": "Network services"
+    },
+    {
+      "transport": "udp",
+      "port": 1900,
+      "application": "SSDP",
+      "category": "Network services"
+    },
+    {
+      "transport": "udp",
+      "port": 3478,
+      "application": "STUN",
+      "category": "Network services"
+    },
+    {
+      "transport": "udp",
+      "port": 19302,
+      "application": "STUN",
+      "category": "Network services"
+    },
+    {
+      "transport": "udp",
+      "port": 161,
+      "application": "SNMP",
+      "category": "Network services"
+    },
+    {
+      "transport": "udp",
+      "port": 514,
+      "application": "Syslog",
+      "category": "Network services"
+    },
+    {
+      "transport": "tcp",
+      "port": 6514,
+      "application": "Syslog",
+      "category": "Network services"
+    },
+    {
+      "transport": "udp",
+      "port": 2152,
+      "application": "5G user plane (GTP-U)",
+      "category": "5G core & O-RAN"
+    },
+    {
+      "transport": "udp",
+      "port": 8805,
+      "application": "PFCP",
+      "category": "5G core & O-RAN"
+    },
+    {
+      "transport": "udp",
+      "port": 2123,
+      "application": "GTPv2-C",
+      "category": "5G core & O-RAN"
+    },
+    {
+      "transport": "sctp",
+      "port": 38412,
+      "application": "NGAP",
+      "category": "5G core & O-RAN"
+    },
+    {
+      "transport": "sctp",
+      "port": 36421,
+      "application": "E2AP",
+      "category": "5G core & O-RAN"
+    },
+    {
+      "transport": "sctp",
+      "port": 36422,
+      "application": "E2AP",
+      "category": "5G core & O-RAN"
+    },
+    {
+      "transport": "sctp",
+      "port": 38472,
+      "application": "F1AP",
+      "category": "5G core & O-RAN"
+    },
+    {
+      "transport": "tcp",
+      "port": 7777,
+      "application": "5G core (SBI)",
+      "category": "5G core & O-RAN"
+    }
+  ]
+}

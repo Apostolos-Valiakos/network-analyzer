@@ -1,0 +1,133 @@
+# srsRAN's KPM monitor xApp (kpm_mon_xapp.py, oran-sc-ric commit 621ade2)
+# as a plain Deployment in the RIC's xApp namespace.
+#
+# How it fits the O-RAN SC RIC (M release), from the RIC's source:
+#   - The xApp subscribes through submgr's REST API (SUBMGR_URI). submgr turns
+#     the xApp's host "service-ricxapp-kpm-mon-xapp-http..." into its RMR
+#     address by replacing "http" with "rmr" (restendpoint.go), and asks
+#     rtmgr for a route.
+#   - rtmgr accepts the route only for an xApp appmgr knows. appmgr knows an
+#     xApp only after POST /ric/v1/register, and names it
+#     service-ricxapp-<instance>-rmr.ricxapp (restful.go). Hence the two
+#     Services below, and kpm-mon-xapp-register.json, which the guide POSTs to
+#     appmgr ONCE, before scaling this Deployment to 1. appmgr keeps the list
+#     in memory: after an appmgr restart, POST it again and restart the xApp.
+#   - rtmgr pushes routes to port 4561 of the -rmr Service; e2term sends
+#     RIC_INDICATIONs to its port 4560. The xApp therefore runs with
+#     --rmr_port 4560 and --http_server_port 8080 (not srsRAN's 4562/8092).
+#
+# replicas: 0 on purpose: set E2_NODE_ID (from e2mgr, see the guide) and
+# register first, then scale to 1.
+#
+# UNTESTED.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kpm-mon-xapp-rmr-seed
+  namespace: ricxapp
+data:
+  # Only so RMR starts ready; rtmgr replaces it once the xApp is registered.
+  uta-rtg.rt: |
+    newrt|start
+    rte|12010|service-ricplt-e2term-rmr-alpha.ricplt:38000
+    rte|12020|service-ricplt-e2term-rmr-alpha.ricplt:38000
+    rte|12040|service-ricplt-e2term-rmr-alpha.ricplt:38000
+    newrt|end
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: service-ricxapp-kpm-mon-xapp-http
+  namespace: ricxapp
+spec:
+  selector:
+    app: kpm-mon-xapp
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: service-ricxapp-kpm-mon-xapp-rmr
+  namespace: ricxapp
+spec:
+  selector:
+    app: kpm-mon-xapp
+  ports:
+    - name: rmrdata
+      port: 4560
+      targetPort: 4560
+      protocol: TCP
+    - name: rmrroute
+      port: 4561
+      targetPort: 4561
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kpm-mon-xapp
+  namespace: ricxapp
+spec:
+  replicas: 0
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: kpm-mon-xapp
+  template:
+    metadata:
+      labels:
+        app: kpm-mon-xapp
+        app.kubernetes.io/part-of: xapps
+    spec:
+      nodeSelector:
+        xtrust6g-node: penm
+      containers:
+        - name: xapp
+          image: kpm-mon-xapp:621ade2
+          imagePullPolicy: IfNotPresent
+          # Report style 1 (E2 node measurements) and the metrics are
+          # kpm_mon_xapp.py's own defaults.
+          args:
+            - --http_server_port=8080
+            - --rmr_port=4560
+            - --e2_node_id=$(E2_NODE_ID)
+            - --ran_func_id=2
+            - --kpm_report_style=1
+            - --metrics=DRB.UEThpUl,DRB.UEThpDl
+          env:
+            - name: E2_NODE_ID
+              value: set-me-from-e2mgr   # kubectl set env, see the guide
+            - name: XAPP_HOST
+              value: service-ricxapp-kpm-mon-xapp-http.ricxapp
+            - name: SUBMGR_URI
+              value: http://service-ricplt-submgr-http.ricplt:8088/ric/v1
+            - name: RMR_SEED_RT
+              value: /opt/ric/config/uta-rtg.rt
+            - name: RMR_RTG_SVC
+              value: "4561"
+            - name: RMR_SRC_ID
+              value: service-ricxapp-kpm-mon-xapp-rmr.ricxapp
+            - name: PYTHONUNBUFFERED
+              value: "1"
+            - name: PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION
+              value: python
+          ports:
+            - { name: http, containerPort: 8080 }
+            - { name: rmrdata, containerPort: 4560 }
+            - { name: rmrroute, containerPort: 4561 }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          volumeMounts:
+            - name: rmr-seed
+              mountPath: /opt/ric/config/uta-rtg.rt
+              subPath: uta-rtg.rt
+      volumes:
+        - name: rmr-seed
+          configMap:
+            name: kpm-mon-xapp-rmr-seed

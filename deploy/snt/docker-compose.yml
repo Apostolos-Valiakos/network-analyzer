@@ -1,0 +1,109 @@
+# PENM test installation for SNT: the jamming-alert endpoint
+# (POST /v1/ingest/alerts) with the full app, from the images in this bundle.
+# Nothing is built here; load the images first (see alerts-integration.html):
+#
+#   gunzip -c penm-images.tar.gz | docker load
+#   cp .env.example .env        # then fill in the values
+#   docker compose up -d                                     # db, backend, frontend
+#   docker compose --profile sensor up -d                    # ... plus the capture sensor
+#
+# UI:  http://localhost        (the frontend is built for http://localhost:5555)
+# API: http://localhost:5555   (alerts: POST http://<this-host>:5555/v1/ingest/alerts)
+name: penm
+
+networks:
+  penm_net:
+    driver: bridge
+
+services:
+  db:
+    image: ${DB_IMAGE:-timescale/timescaledb:latest-pg14}
+    container_name: penm_db
+    restart: unless-stopped
+    networks: [penm_net]
+    environment:
+      POSTGRES_DB: network_analyzer
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "${DB_PASSWORD:?set DB_PASSWORD in .env}"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    image: penm-backend:snt
+    container_name: penm_backend
+    restart: unless-stopped
+    networks: [penm_net]
+    depends_on:
+      db:
+        condition: service_healthy
+    # The sensor uses the host's network; this name reaches the host.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      DATABASE_URL: "postgresql://postgres:${DB_PASSWORD}@db:5432/network_analyzer"
+      JWT_SECRET_KEY: "${JWT_SECRET_KEY:?set JWT_SECRET_KEY in .env}"
+      SECRET_TOKEN: "${SECRET_TOKEN:?set SECRET_TOKEN in .env}"
+      ALLOWED_ORIGINS: "http://localhost,http://127.0.0.1"
+      SENSOR_URL: "http://host.docker.internal:5005"
+      # Live role snapshots need the sensor: set SNAPSHOT_ENABLED=true in
+      # .env when you start it with --profile sensor.
+      SNAPSHOT_ENABLED: "${SNAPSHOT_ENABLED:-false}"
+      ADMIN_USERNAME: "${ADMIN_USERNAME:?set ADMIN_USERNAME in .env}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}"
+      # Jamming alerts (server/jamming_alerts.py). Empty token = open endpoint.
+      ALERTS_TOKEN: "${ALERTS_TOKEN:-}"
+      ALERTS_RATE_LIMIT: "${ALERTS_RATE_LIMIT:-300 per minute}"
+      ALERTS_MAX_BYTES: "${ALERTS_MAX_BYTES:-1048576}"
+      ALERTS_MAX_RECORDS: "${ALERTS_MAX_RECORDS:-1000}"
+      ALERTS_RETENTION_HOURS: "${ALERTS_RETENTION_HOURS:-168}"
+      PORT: "5555"
+    volumes:
+      - backend_uploads:/app/uploads
+      - backend_generated:/app/generated_pcaps
+      - backend_clusters:/app/cluster_analysis
+      - backend_results:/app/results
+    ports:
+      - "5555:5555"
+
+  frontend:
+    image: penm-frontend:snt
+    container_name: penm_frontend
+    restart: unless-stopped
+    networks: [penm_net]
+    depends_on: [backend]
+    ports:
+      - "80:80"
+
+  # Optional: captures the host's traffic for the monitoring pages.
+  sensor:
+    image: penm-sensor:snt
+    container_name: penm_sensor
+    profiles: [sensor]
+    restart: unless-stopped
+    network_mode: host
+    cap_add: [NET_ADMIN, NET_RAW]
+    environment:
+      SECRET_TOKEN: "${SECRET_TOKEN:?set SECRET_TOKEN in .env}"
+      HOST_API_URL: "http://127.0.0.1:5555/v1/ingest/zeek"
+      CAPTURE_INTERFACE: "${SENSOR_INTERFACE:-any}"
+      EXCLUDE_PORTS: "${SENSOR_EXCLUDE_PORTS:-80 5002 5005 5555}"
+      RETENTION_MINUTES: "${SENSOR_RETENTION_MINUTES:-1440}"
+      RING_SECONDS: "${SENSOR_RING_SECONDS:-3600}"
+      ENABLE_PUBLISHER: "true"
+    volumes:
+      - sensor_pcaps:/app/sensor/generated_pcaps
+      - sensor_zeek:/var/lib/penm-sensor/zeek
+
+volumes:
+  db_data:
+  backend_uploads:
+  backend_generated:
+  backend_clusters:
+  backend_results:
+  sensor_pcaps:
+  sensor_zeek:

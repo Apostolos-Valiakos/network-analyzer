@@ -15,7 +15,6 @@ from flask_jwt_extended import jwt_required
 from psycopg2.extras import execute_values
 
 import k8s_identity
-import live_roles
 import role_fusion
 import settings
 from extensions import limiter, socketio
@@ -195,25 +194,6 @@ def ingest_zeek():
             conn.close()
 
 
-@bp.route("/v1/ingest/dpi", methods=["POST"])
-@limiter.exempt
-@swag_from(doc("ingest_dpi.yml"))
-def ingest_dpi():
-    """Receives one window of role evidence from the sensor's dpi_agent."""
-    if not settings.token_matches(request.headers.get("X-Internal-Token")):
-        return jsonify({"error": "Unauthorized"}), 401
-    try:
-        result = live_roles.ingest(request.get_json(silent=True))
-    except live_roles.BadWindow as exc:
-        db.session.rollback()
-        return jsonify({"error": str(exc)}), 400
-    except Exception:
-        db.session.rollback()
-        logger.exception("ingest_dpi failed")
-        return jsonify({"error": "Internal server error"}), 500
-    return jsonify(result), 200
-
-
 @bp.route("/v1/ingest/hubble", methods=["POST"])
 @limiter.exempt
 @swag_from(doc("ingest_hubble.yml"))
@@ -290,12 +270,16 @@ def get_latest_roles():
     resp_format = request.args.get("format", "csv").lower()
     if not (1 <= limit <= 10000):
         return jsonify({"error": "limit must be between 1 and 10000"}), 400
-    source = request.args.get("source") or None
-    if source is not None and source not in live_roles.SOURCES:
-        return jsonify({"error": "source must be pcap or dpi"}), 400
+    # Snapshots come only from the sensor's captures now ("pcap"); the
+    # sensor's live DPI was removed.
+    source = request.args.get("source") or "pcap"
+    if source != "pcap":
+        return jsonify({"error": "source must be pcap: live DPI snapshots no longer exist"}), 400
 
     try:
-        latest_ts, source = live_roles.latest_snapshot(source)
+        latest_ts = db.session.query(db.func.max(RoleSnapshot.ts)).filter(
+            RoleSnapshot.source == source
+        ).scalar()
 
         if latest_ts is None:
             if resp_format == "json":
@@ -320,10 +304,7 @@ def get_latest_roles():
             )
 
         # Pods behind the IPs over the snapshot's evidence period.
-        span = (
-            live_roles.role_window_seconds() if source == live_roles.SOURCE_DPI
-            else float(os.getenv("SNAPSHOT_INTERVAL_SECONDS", "300"))
-        )
+        span = settings.snapshot_interval_seconds()
         warnings = []
         role_fusion.annotate(
             {r["id.orig_h"]: r for r in results}, latest_ts - span, latest_ts, warnings
@@ -439,6 +420,7 @@ def export_network_statistics():
 @bp.route("/v1/analyze_live", methods=["POST"])
 @jwt_required()
 @limiter.limit("5 per minute")
+@swag_from(doc("analyze_live.yml"))
 def analyze_live():
     """Analyses the latest live snapshot (latest_snapshot.pcap, refreshed by
     the snapshot scheduler every SNAPSHOT_INTERVAL_SECONDS)."""

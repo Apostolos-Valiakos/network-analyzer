@@ -1,0 +1,146 @@
+# srsUE (srsRAN_4G release_23_11) as a 5G SA UE over ZeroMQ, in its own pod.
+#
+#   srsUE tx: binds tcp://<srsUE pod IP>:2001  ->  the DU's rx connects to it
+#   srsUE rx: connects tcp://<DU pod IP>:2000
+#
+# Start it last (after the core, CU and DU). Restart it whenever the DU
+# restarts. srsUE supports one UE per ZMQ link without a GNU Radio broker.
+#
+# Subscriber: IMSI 999700123456780 with srsRAN's public example K/OPc (from
+# srsRAN's ue_zmq.conf). These keys are published by srsRAN: fine for a
+# ZMQ-only test UE, never for a real SIM. Add it to Open5GS with
+# scripts/add-srsue-subscriber.sh (slice sst 1 / sd 010203, DNN internet).
+#
+# The UE's IP (10.45.x.x) is on tun_srsue inside network namespace "ue1" in
+# this pod, as in srsRAN's tutorials, so UE traffic never mixes with the
+# pod's own eth0 (which carries ZMQ). Test with:
+#   kubectl -n team-5g exec deploy/srsue -- ip netns exec ue1 ping 10.45.0.1
+#
+# UNTESTED on Kubernetes.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: srsue-config
+  namespace: team-5g
+data:
+  ue.conf: |
+    [rf]
+    freq_offset = 0
+    tx_gain = 50
+    rx_gain = 40
+    srate = 23.04e6
+    nof_antennas = 1
+    device_name = zmq
+    device_args = tx_port=tcp://${POD_IP}:2001,rx_port=tcp://${GNB_IP}:2000,base_srate=23.04e6
+
+    [rat.eutra]
+    dl_earfcn = 2850
+    nof_carriers = 0
+
+    [rat.nr]
+    bands = 3
+    nof_carriers = 1
+    max_nof_prb = 106
+    nof_prb = 106
+
+    [pcap]
+    enable = none
+
+    [log]
+    all_level = info
+    phy_lib_level = none
+    all_hex_limit = 32
+    filename = stdout
+    file_max_size = -1
+
+    [usim]
+    mode = soft
+    algo = milenage
+    opc  = 63BFA50EE6523365FF14C1F45F88737D
+    k    = 00112233445566778899aabbccddeeff
+    imsi = 999700123456780
+    imei = 353490069873319
+
+    [rrc]
+    release = 15
+    ue_category = 4
+
+    [nas]
+    apn = internet
+    apn_protocol = ipv4
+
+    [slicing]
+    enable = true
+    nssai-sst = 1
+    nssai-sd = 66051
+
+    [gw]
+    netns = ue1
+    ip_devname = tun_srsue
+    ip_netmask = 255.255.255.0
+
+    [gui]
+    enable = false
+---
+# Headless: the DU resolves srsUE's pod IP for its ZMQ rx connection.
+apiVersion: v1
+kind: Service
+metadata:
+  name: srsue
+  namespace: team-5g
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: srsue
+  ports:
+    - name: zmq-tx
+      port: 2001
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: srsue
+  namespace: team-5g
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: srsue
+  template:
+    metadata:
+      labels:
+        app: srsue
+        app.kubernetes.io/part-of: ran
+    spec:
+      nodeSelector:
+        xtrust6g-node: penm
+      containers:
+        - name: ue
+          image: srsue:23.11
+          imagePullPolicy: IfNotPresent
+          command: ["render.sh", "/config/ue.conf", "/etc/srsran/ue.conf", "--",
+                    "sh", "-c", "ip netns add ue1 2>/dev/null || true; exec srsue /etc/srsran/ue.conf"]
+          env:
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: RESOLVE
+              value: "GNB_IP=srsran-du.team-5g.svc.cluster.local"
+          securityContext:
+            privileged: true    # network namespace ue1 and the TUN device
+          resources:
+            requests: { cpu: "2", memory: 2Gi }
+            limits: { cpu: "4", memory: 4Gi }
+          volumeMounts:
+            - name: config
+              mountPath: /config/ue.conf
+              subPath: ue.conf
+      volumes:
+        - name: config
+          configMap:
+            name: srsue-config
