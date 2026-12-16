@@ -1,7 +1,7 @@
 #!/bin/bash
 #
 # Installs the single-node Kubernetes cluster for the O-RAN testbed on
-# Ubuntu 22.04 or 24.04. Replaces ric-dep's bin/install_k8s_and_helm.sh,
+# Ubuntu 22.04 or 24.04, or Linux Mint 21.x / 22.x (built on those). Replaces ric-dep's bin/install_k8s_and_helm.sh,
 # which only supports Ubuntu up to 20.04 and Kubernetes 1.28 with Flannel.
 #
 # Run as your normal user (it calls sudo itself):
@@ -37,15 +37,20 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
+# The Ubuntu release underneath: Ubuntu itself, or Linux Mint, whose own
+# VERSION_ID/VERSION_CODENAME (e.g. 22.1 / wilma) name Mint, while
+# UBUNTU_CODENAME names the Ubuntu base. Docker's repository and package
+# versions use the Ubuntu ones.
 . /etc/os-release
-case "$VERSION_ID" in
-    22.04|24.04) ;;
-    *) die "Ubuntu 22.04 or 24.04 is required; this is $PRETTY_NAME" ;;
+CODENAME="${UBUNTU_CODENAME:-$VERSION_CODENAME}"
+case "$CODENAME" in
+    jammy) UBUNTU_VERSION=22.04 ;;
+    noble) UBUNTU_VERSION=24.04 ;;
+    *) die "Ubuntu 22.04 or 24.04 (or Linux Mint 21.x / 22.x) is required; this is $PRETTY_NAME" ;;
 esac
-CODENAME="$VERSION_CODENAME"   # jammy | noble
-DOCKER_PKG="5:${DOCKER_VERSION}-1~ubuntu.${VERSION_ID}~${CODENAME}"
-CONTAINERD_PKG="${CONTAINERD_VERSION}-1~ubuntu.${VERSION_ID}~${CODENAME}"
-BUILDX_PKG="${BUILDX_VERSION}-1~ubuntu.${VERSION_ID}~${CODENAME}"
+DOCKER_PKG="5:${DOCKER_VERSION}-1~ubuntu.${UBUNTU_VERSION}~${CODENAME}"
+CONTAINERD_PKG="${CONTAINERD_VERSION}-1~ubuntu.${UBUNTU_VERSION}~${CODENAME}"
+BUILDX_PKG="${BUILDX_VERSION}-1~ubuntu.${UBUNTU_VERSION}~${CODENAME}"
 K8S_MINOR="${K8S_VERSION%.*}"
 
 # A leftover cluster from an earlier attempt with another Kubernetes version

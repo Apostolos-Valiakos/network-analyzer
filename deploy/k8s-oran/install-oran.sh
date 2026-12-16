@@ -3,7 +3,8 @@
 # install-oran.sh: builds the whole O-RAN testbed of
 # docs/local/kubernetes-testbed-oran.html (steps 3-17) with one command.
 #
-# Standalone: copy only this file to a fresh Ubuntu 22.04 or 24.04 VM (static
+# Standalone: copy only this file to a fresh Ubuntu 22.04 or 24.04 VM, or Linux
+# Mint 21.x / 22.x (built on those; same packages) (static
 # IP set, guide steps 1-2) and run it as your normal user (it calls sudo itself):
 #
 #   scp deploy/k8s-oran/install-oran.sh <user>@<vm>:
@@ -367,11 +368,21 @@ check_hardware() {   # below the requirements: list, ask once (or --accept-low-h
 preflight() {
     say "Preflight checks"
     local release
-    release=$(. /etc/os-release && echo "$VERSION_ID")
-    case "$release" in
-        22.04|24.04) ok "Ubuntu $release" ;;
-        *) fail "Ubuntu 22.04 or 24.04 is required (Kubernetes $K8S_VERSION needs cgroup v2 and containerd 2.x); this is $(. /etc/os-release && echo "$PRETTY_NAME")" ;;
+    # Linux Mint names its own release in VERSION_ID; UBUNTU_CODENAME names
+    # the Ubuntu base it is built on, which is what matters here.
+    local codename pretty
+    codename=$(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+    pretty=$(. /etc/os-release && echo "$PRETTY_NAME")
+    case "$codename" in
+        jammy) release=22.04 ;;
+        noble) release=24.04 ;;
+        *) fail "Ubuntu 22.04 or 24.04 (or Linux Mint 21.x / 22.x) is required (Kubernetes $K8S_VERSION needs cgroup v2 and containerd 2.x); this is $pretty" ;;
     esac
+    if [[ $pretty == Ubuntu* ]]; then
+        ok "Ubuntu $release"
+    else
+        ok "$pretty (built on Ubuntu $release)"
+    fi
     check_hardware
     ip -4 -o addr show | grep -qw "$VM_IP" || fail "no interface has $VM_IP: $(ip -4 -br addr)"
     ok "$VM_IP is on this machine"
