@@ -5,7 +5,7 @@
         <h3 class="text-h6 mb-1">Jamming Alerts (SNT xApp)</h3>
         <div class="text-caption grey--text">
           Status and events posted to POST /v1/ingest/alerts, in the selected
-          timeframe
+          time range
         </div>
       </div>
       <div class="d-flex" style="gap: 8px">

@@ -378,6 +378,38 @@ describe('Analyze page', () => {
     expect(wrapper.findComponent(FindingsSection).props('report')).toBe(FINDINGS)
   })
 
+  test('the section index counts each section, findings by severity', async () => {
+    const json = jest.fn((path) => {
+      if (path === '/automated-analysis') return Promise.resolve({ ...UPLOAD, signalling: SIGNALLING, applications: APPLICATIONS, findings: FINDINGS })
+      return Promise.reject(new Error('not needed'))
+    })
+    const wrapper = mountPage(json)
+    await wrapper.setData({ file: new File(['x'], 'latest_full.pcap') })
+    await wrapper.vm.runFullAnalysis()
+    const index = Object.fromEntries(wrapper.vm.sectionIndex.map((s) => [s.ref, s]))
+    expect(index.roles.label).toBe('Roles 3')
+    expect(index.findings).toMatchObject({ label: 'Findings: 1 high, 1 medium', color: 'error' })
+    expect(index.signalling.label).toBe('Signalling: 5 messages')
+    expect(index.applications.label).toBe('Applications: 4 flows')
+    expect(index.subscribers.label).toBe('Subscribers 1')
+    // Findings come right after roles.
+    expect(wrapper.vm.sectionIndex.map((s) => s.ref).slice(0, 2)).toEqual(['roles', 'findings'])
+  })
+
+  test('the section index copes with results that lack the reports', async () => {
+    const json = jest.fn((path) => {
+      if (path === '/automated-analysis') return Promise.resolve(UPLOAD)
+      return Promise.reject(new Error('not needed'))
+    })
+    const wrapper = mountPage(json)
+    await wrapper.setData({ file: new File(['x'], 'latest_full.pcap') })
+    await wrapper.vm.runFullAnalysis()
+    const labels = wrapper.vm.sectionIndex.map((s) => s.label)
+    expect(labels).toContain('Findings')
+    expect(labels).toContain('Signalling')
+    expect(labels).toContain('Applications')
+  })
+
   test('a failing background section does not hide the rest', async () => {
     const json = jest.fn((path) => {
       if (path === '/automated-analysis') return Promise.resolve(UPLOAD)

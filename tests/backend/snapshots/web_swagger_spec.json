@@ -2994,6 +2994,13 @@
                       "description": "Stored file name (use it as pcap_file_path in POST /run_pipeline).",
                       "type": "string"
                     },
+                    "findings_by_severity": {
+                      "additionalProperties": {
+                        "type": "integer"
+                      },
+                      "description": "Security findings of the stored result per severity (high, medium, low). Only present when the result has a findings report.\n",
+                      "type": "object"
+                    },
                     "has_result": {
                       "description": "Whether an analysis result is stored (GET /v1/history/pcap/{pcap_id}/result).",
                       "type": "boolean"
@@ -3338,6 +3345,13 @@
                     "filename": {
                       "description": "Stored file name (use it as pcap_file_path in POST /run_pipeline).",
                       "type": "string"
+                    },
+                    "findings_by_severity": {
+                      "additionalProperties": {
+                        "type": "integer"
+                      },
+                      "description": "Security findings of the stored result per severity (high, medium, low). Only present when the result has a findings report.\n",
+                      "type": "object"
                     },
                     "has_result": {
                       "description": "Whether an analysis result is stored (GET /v1/history/pcap/{pcap_id}/result).",

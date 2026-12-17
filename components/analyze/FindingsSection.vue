@@ -15,7 +15,7 @@
           small
           :color="colors[severity]"
           :outlined="!report.totals.by_severity[severity]"
-          :text-color="report.totals.by_severity[severity] ? 'white' : undefined"
+          :text-color="report.totals.by_severity[severity] ? textColor(severity) : undefined"
         >
           <strong class="mr-1">{{ report.totals.by_severity[severity] }}</strong> {{ severity }}
         </v-chip>
@@ -33,7 +33,7 @@
         <v-expansion-panel v-for="(finding, i) in report.findings" :key="i" class="finding">
           <v-expansion-panel-header>
             <span class="d-flex align-center flex-wrap">
-              <v-chip x-small :color="colors[finding.severity]" text-color="white" class="mr-2">
+              <v-chip x-small :color="colors[finding.severity]" :text-color="textColor(finding.severity)" class="mr-2">
                 {{ finding.severity }}
               </v-chip>
               <strong class="mr-2">{{ finding.title }}</strong>
@@ -90,6 +90,10 @@ export default {
     },
   },
   methods: {
+    // Dark text on the amber medium chip, white on red and grey.
+    textColor(severity) {
+      return severity === "medium" ? "black" : "white";
+    },
     formatEpoch,
     target(t) {
       if (!t) return "";

@@ -105,6 +105,9 @@
 
 <script>
 export default {
+  head() {
+    return { title: "Contact" };
+  },
   name: "ContactInterface",
   data: () => ({
     valid: true,

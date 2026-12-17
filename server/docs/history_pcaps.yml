@@ -39,5 +39,12 @@ responses:
           username:
             type: string
             description: Owner.
+          findings_by_severity:
+            type: object
+            description: >
+              Security findings of the stored result per severity (high, medium,
+              low). Only present when the result has a findings report.
+            additionalProperties:
+              type: integer
   401:
     description: Missing, invalid or expired token.

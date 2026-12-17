@@ -116,10 +116,10 @@ describe('AppHeader — visibleNavItems computed', () => {
     expect(adminItems.length).toBeGreaterThan(0)
   })
 
-  it('always includes Home and History for any user', () => {
+  it('always includes Overview and History for any user', () => {
     const { wrapper } = mountHeader({ isAdmin: false })
     const labels = wrapper.vm.visibleNavItems.map((i) => i.label)
-    expect(labels).toContain('Home')
+    expect(labels).toContain('Overview')
     expect(labels).toContain('History')
   })
 

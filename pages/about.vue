@@ -237,6 +237,9 @@
 
 <script>
 export default {
+  head() {
+    return { title: "About" };
+  },
   name: "About",
 
   computed: {
@@ -314,8 +317,8 @@ export default {
       },
       {
         layer: "Frontend",
-        component: "Real-time client",
-        technologies: "Socket.IO client",
+        component: "Real-time clients",
+        technologies: "Socket.IO client (Monitoring), WebSocket (Live capture)",
       },
       {
         layer: "Backend",
@@ -335,7 +338,7 @@ export default {
       {
         layer: "Backend",
         component: "Packet analysis",
-        technologies: "Scapy, PyShark / tshark, pandas",
+        technologies: "tshark (one field-extraction pass per capture), pandas",
       },
       {
         layer: "Backend",

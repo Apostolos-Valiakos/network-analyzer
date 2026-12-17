@@ -37,7 +37,7 @@ export default {
   --border: rgba(255, 255, 255, 0.08);
   --accent-border: rgba(56, 189, 248, 0.2);
   --text-secondary: rgba(255, 255, 255, 0.65);
-  --text-muted: rgba(255, 255, 255, 0.45);
+  --text-muted: rgba(255, 255, 255, 0.62); /* about 6.2:1 on --surface */
   --highlight-bg: rgba(56, 189, 248, 0.05);
   --highlight-border: rgba(56, 189, 248, 0.3);
   --stepper-hdr-bg: rgba(56, 189, 248, 0.07);
@@ -60,7 +60,7 @@ export default {
   --border: rgba(0, 0, 0, 0.1);
   --accent-border: rgba(2, 132, 199, 0.25);
   --text-secondary: rgba(0, 0, 0, 0.6);
-  --text-muted: rgba(0, 0, 0, 0.4);
+  --text-muted: rgba(0, 0, 0, 0.6); /* about 5.7:1 on --surface */
   --highlight-bg: rgba(2, 132, 199, 0.05);
   --highlight-border: rgba(2, 132, 199, 0.3);
   --stepper-hdr-bg: rgba(2, 132, 199, 0.07);
@@ -90,6 +90,15 @@ export default {
 }
 
 /* ── Global utility classes ──────────────────────────────────────── */
+.themed-card {
+  border: 1px solid var(--border) !important;
+}
+.themed-accent-card {
+  border: 1px solid var(--accent-border) !important;
+}
+.btn-gap {
+  gap: 8px;
+}
 .text-fade {
   color: var(--text-secondary) !important;
 }

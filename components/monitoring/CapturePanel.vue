@@ -237,11 +237,14 @@ export default {
           {},
           "Could not get the sensor's capture status"
         );
+        // The page's status strip and empty states use the same answer.
+        this.$emit("status", this.status);
         // The list changes when a capture starts or ends.
         if (wasRunning || this.current || !this.listLoaded) await this.loadList();
         this.error = null;
       } catch (err) {
         this.error = err.message;
+        this.$emit("status-error", err.message);
       } finally {
         this.refreshing = false;
         this.schedule();

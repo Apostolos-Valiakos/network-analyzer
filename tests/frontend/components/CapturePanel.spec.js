@@ -43,6 +43,20 @@ describe('CapturePanel', () => {
     wrapper.destroy()
   })
 
+  test('reports the status, or the failure, to the page', async () => {
+    const status = { mode: 'on-demand', capturing: false, current: null, limits: LIMITS }
+    const wrapper = mountPanel(sensor(() => status))
+    await flush()
+    expect(wrapper.emitted('status')[0]).toEqual([status])
+    wrapper.destroy()
+
+    const failing = mountPanel(jest.fn(() => Promise.reject(new Error("Could not get the sensor's capture status"))))
+    await flush()
+    expect(failing.emitted('status-error')[0]).toEqual(["Could not get the sensor's capture status"])
+    expect(failing.emitted('status')).toBeUndefined()
+    failing.destroy()
+  })
+
   test('non-admins cannot start', async () => {
     const wrapper = mountPanel(sensor(() => ({ mode: 'on-demand', capturing: false, current: null, limits: LIMITS })),
                                { isAdmin: false })

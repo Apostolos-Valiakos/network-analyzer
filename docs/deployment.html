@@ -37,13 +37,13 @@
               flows (POST /v1/ingest/zeek)   │  │ pcap slices, Nmap (:5005)
                                              │  ▼
                                    sensor (dumpcap, Zeek, pcap_server, publisher :5002)
-  Real Time page ── WebSocket (:5002) ──► publisher.py on the sensor</pre>
+  Live capture page ── WebSocket (:5002) ──► publisher.py on the sensor</pre>
 <table>
   <tr><th>Container</th><th>What it does</th><th>Port</th></tr>
   <tr><td><code>penm_frontend</code></td><td>The web application (Nuxt, served by nginx)</td><td>80</td></tr>
   <tr><td><code>penm_backend</code></td><td>REST API, analysis, Swagger docs at <code>/apidocs</code>, live role snapshots</td><td>5555</td></tr>
   <tr><td><code>penm_db</code></td><td>PostgreSQL 14 with TimescaleDB; data in the <code>db_data</code> volume</td><td>5432, local only</td></tr>
-  <tr><td><code>penm_sensor</code></td><td>Captures traffic, ships flows, serves pcaps and Nmap scans, streams packets to the Real Time page</td><td>5005, 5002</td></tr>
+  <tr><td><code>penm_sensor</code></td><td>Captures traffic, ships flows, serves pcaps and Nmap scans, streams packets to the Live capture page</td><td>5005, 5002</td></tr>
 </table>
 <p>Which setup to use:</p>
 <table>
@@ -59,7 +59,7 @@
 <ul>
   <li>A Linux host (Ubuntu 22.04/24.04 or Debian), x86_64, with Docker Engine and the Compose plugin. Nothing else is installed on the host: Python, Node.js, nginx, PostgreSQL and tshark run inside the containers.</li>
   <li>About 10 GB of disk for images and the database, plus space for capture files on the sensor host (see <a href="#sensor-settings">6.2</a>).</li>
-  <li>Ports 80 and 5555 reachable by the users' browsers; 5002 by browsers using the Real Time page; 5005 from the backend to the sensor.</li>
+  <li>Ports 80 and 5555 reachable by the users' browsers; 5002 by browsers using the Live capture page; 5005 from the backend to the sensor.</li>
 </ul>
 
 <h2 id="docker">3. Install Docker</h2>
@@ -94,7 +94,7 @@ nano .env          <span class="c"># paste the two values and fill in the rest (
   <tr><td><code>ADMIN_USERNAME</code>, <code>ADMIN_PASSWORD</code></td><td>First admin account, created only if no admin exists yet</td><td><code>admin</code>, a strong password</td></tr>
   <tr><td><code>ALLOWED_ORIGINS</code></td><td>Browser origins allowed to call the API (comma-separated): the address users type</td><td><code>http://&lt;server-ip&gt;,http://localhost</code></td></tr>
   <tr><td><code>API_BASE_URL</code></td><td>Backend address <em>as the browser sees it</em>. Built into the frontend</td><td><code>http://&lt;server-ip&gt;:5555</code></td></tr>
-  <tr><td><code>WS_URL</code></td><td>Default address of the sensor's packet stream on the Real Time page. Built into the frontend</td><td><code>ws://&lt;sensor-ip&gt;:5002</code></td></tr>
+  <tr><td><code>WS_URL</code></td><td>Default address of the sensor's packet stream on the Live capture page. Built into the frontend</td><td><code>ws://&lt;sensor-ip&gt;:5002</code></td></tr>
   <tr><td><code>SENSOR_URL</code></td><td>Where the backend reaches the sensor's <code>pcap_server.py</code></td><td>default <code>http://172.18.0.1:5005</code> (the Docker host); else <code>http://&lt;sensor-ip&gt;:5005</code></td></tr>
   <tr><td><code>SNAPSHOT_ENABLED</code></td><td>Live role snapshots (feed <em>Latest roles</em> and <em>Live Analysis</em>)</td><td><code>true</code></td></tr>
   <tr><td><code>APP_RULES_FILE</code></td><td>Optional JSON file of extra application rules (same format as <code>server/app_rules.json</code>; its entries win), e.g. a mounted ConfigMap. Unreadable: a warning, and the built-in rules are used</td><td>unset</td></tr>
@@ -123,7 +123,7 @@ docker compose logs -f backend      <span class="c"># wait for "Booting worker" 
   <tr><td><code>dumpcap</code></td><td>Capture files (one per <code>SENSOR_RING_SECONDS</code>), only while a capture runs</td><td>—</td></tr>
   <tr><td>Zeek + <code>zeek_agent.py</code></td><td>Flow records, posted to the backend's <code>/v1/ingest/zeek</code>, only while a capture runs</td><td>—</td></tr>
   <tr><td><code>pcap_server.py</code></td><td>Starts and stops captures (<code>capture_manager.py</code>), pcap slices and Nmap scans for the backend (token-protected)</td><td>5005</td></tr>
-  <tr><td><code>publisher.py</code></td><td>Live packet stream for the Real Time page</td><td>5002</td></tr>
+  <tr><td><code>publisher.py</code></td><td>Live packet stream for the Live capture page</td><td>5002</td></tr>
 </table>
 <p>It uses host networking, so it sees the host's real interface and opens 5005 and 5002 on the host itself. If a process stops, the container exits and Docker restarts it.</p>
 <p id="sensor-on-demand"><strong>Captures run on demand.</strong> By default (<code>SENSOR_CAPTURE_MODE=on-demand</code>) the sensor stores nothing until an admin starts a capture on the Continuous Monitoring page (or <code>POST /v1/captures/start</code>). A capture runs for the requested time (default <code>SENSOR_CAPTURE_DEFAULT_MINUTES</code>, at most <code>SENSOR_CAPTURE_MAX_MINUTES</code>) and also stops at <code>SENSOR_CAPTURE_MAX_BYTES</code> or on Stop. One capture runs at a time; if the sensor restarts during one, it continues until its end time. Flow statistics and the live role snapshots are only updated while a capture runs (the backend skips a snapshot round when nothing is captured). Each capture is kept in its own folder and listed with Download and Analyze; finished captures are deleted after <code>SENSOR_RETENTION_MINUTES</code>. <code>SENSOR_CAPTURE_MODE=continuous</code> brings back the old behaviour: always capturing, files older than the retention deleted, no Start/Stop. In both modes Zeek restarts daily so its log does not grow without limit. The sensor never sends a half-written capture: for the file being written it sends only the complete packets.</p>
@@ -146,7 +146,7 @@ SENSOR_CAPTURE_MAX_BYTES=2147483648                   <span class="c"># a captur
 SENSOR_RETENTION_MINUTES=360                          <span class="c"># finished captures kept (default 1440 = 24 h)</span>
 SENSOR_RING_SECONDS=3600                              <span class="c"># one capture file per hour</span>
 SENSOR_EXCLUDE_PORTS=5002 5005 5555                   <span class="c"># never captured (add 22 to drop SSH)</span>
-SENSOR_ENABLE_PUBLISHER=true                          <span class="c"># false: no Real Time stream</span></code></pre>
+SENSOR_ENABLE_PUBLISHER=true                          <span class="c"># false: no Live capture stream</span></code></pre>
 <div class="warn"><p>Capture files grow fast on a busy link: one hour at 100 Mbit/s is up to about 45 GB. In on-demand mode each capture stops at <code>SENSOR_CAPTURE_MAX_BYTES</code>, but several finished captures are kept until <code>SENSOR_RETENTION_MINUTES</code>; in continuous mode nothing caps the size. Check <code>df -h /var/lib/docker</code> and size these to the free space.</p></div>
 
 <h3 id="sensor-start">6.3 Start and check</h3>
@@ -228,7 +228,7 @@ docker exec penm_db pg_dump -U postgres -Fc network_analyzer &gt; ~/penm_db_$(da
 <table>
   <tr><th>Symptom</th><th>Cause and fix</th></tr>
   <tr><td>The app loads but every request fails, or the browser console shows "Content Security Policy" errors</td><td>The frontend was built with a different <code>API_BASE_URL</code> than the address in use. Set it in <code>.env</code> and rebuild the frontend. Also check <code>ALLOWED_ORIGINS</code>.</td></tr>
-  <tr><td>Real Time page cannot connect</td><td><code>WS_URL</code> was built for another sensor address (nginx allows only that one), or port 5002 is closed, or the sensor runs with <code>SENSOR_ENABLE_PUBLISHER=false</code>.</td></tr>
+  <tr><td>Live capture page cannot connect</td><td><code>WS_URL</code> was built for another sensor address (nginx allows only that one), or port 5002 is closed, or the sensor runs with <code>SENSOR_ENABLE_PUBLISHER=false</code>.</td></tr>
   <tr><td>Monitoring: "Sensor is unreachable" (503)</td><td><code>SENSOR_URL</code> wrong, sensor down, or firewall blocking 5005 from the Docker network (<a href="#remote">section 7</a>). Restart the backend after changing <code>SENSOR_URL</code>.</td></tr>
   <tr><td>No flows on the Monitoring page; backend log shows <code>/v1/ingest/zeek … 401</code></td><td><code>SECRET_TOKEN</code> differs between backend and sensor, or is unset. It must be the same value in both <code>.env</code> files.</td></tr>
   <tr><td><em>Run Analysis on Latest Slice</em> says no snapshot</td><td>The backend has not fetched one yet (wait one <code>SNAPSHOT_INTERVAL_SECONDS</code>), the sensor is unreachable (backend log: "could not fetch a slice"), or <code>SNAPSHOT_ENABLED=false</code>.</td></tr>

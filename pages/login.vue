@@ -70,6 +70,9 @@
 
 <script>
 export default {
+  head() {
+    return { title: "Sign in" };
+  },
   layout: "empty",
 
   data() {

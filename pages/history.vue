@@ -1,16 +1,10 @@
 <template>
   <v-container class="pa-6" style="max-width: 1200px">
 
-    <!-- Header -->
-    <div class="d-flex align-center mb-6">
-      <v-icon size="32" color="primary" class="mr-3">mdi-history</v-icon>
-      <div>
-        <h1 class="text-h5 font-weight-bold mb-0">File History</h1>
-        <p class="text-caption mb-0 text-dim">
-          View, re-run, download or delete your uploaded and generated files.
-        </p>
-      </div>
-    </div>
+    <PageHeader
+      title="History"
+      description="Your uploaded and generated captures and clustering results: view, re-run, download or delete them."
+    />
 
     <!-- Tabs -->
     <v-tabs v-model="tab" background-color="transparent" color="primary" class="mb-4">
@@ -101,12 +95,16 @@
 <script>
 import DeleteDialog from "@/components/history/DeleteDialog.vue";
 import HistoryTable from "@/components/history/HistoryTable.vue";
+import PageHeader from "@/components/PageHeader.vue";
 import ResultDialog from "@/components/history/ResultDialog.vue";
 import { clusterHeaders, pcapHeaders } from "@/utils/history";
 import { saveResponse } from '@/utils/download'
 
 export default {
-  components: { DeleteDialog, HistoryTable, ResultDialog },
+  head() {
+    return { title: "History" };
+  },
+  components: { DeleteDialog, HistoryTable, PageHeader, ResultDialog },
 
   data() {
     return {
@@ -149,6 +147,10 @@ export default {
   },
 
   mounted() {
+    // /history?tab=generated or ?tab=clusters (links from Overview)
+    const tabs = { uploads: 0, generated: 1, clusters: 2 }
+    const wanted = this.$route && this.$route.query && this.$route.query.tab
+    if (wanted in tabs) this.tab = tabs[wanted]
     this.loadAll()
   },
 
