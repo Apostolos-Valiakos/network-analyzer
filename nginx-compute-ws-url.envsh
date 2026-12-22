@@ -24,3 +24,7 @@
 
 API_BASE_URL="${API_BASE_URL:-http://localhost:5555}"
 export API_BASE_URL_WS="$(printf '%s' "$API_BASE_URL" | sed -e 's#^http://#ws://#' -e 's#^https://#wss://#')"
+
+# Where nginx.conf.template's /api/ location sends requests. The default is
+# the backend's docker-compose service; Kubernetes sets the Service's name.
+export BACKEND_UPSTREAM="${BACKEND_UPSTREAM:-http://backend:5555}"

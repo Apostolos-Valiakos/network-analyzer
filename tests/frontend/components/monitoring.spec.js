@@ -101,12 +101,12 @@ describe('continuous_monitoring page', () => {
     io.mockReset().mockReturnValue(socket)
   })
 
-  function mountPage(body = [flow]) {
+  function mountPage(body = [flow], baseUrl = 'http://api') {
     return shallowMount(ContinuousMonitoring, {
       mocks: {
         $apiFetch: jest.fn(),
         $api: {
-          baseUrl: 'http://api',
+          baseUrl,
           url: (p) => `http://api${p}`,
           json: jest.fn().mockResolvedValue(body),
         },
@@ -122,6 +122,17 @@ describe('continuous_monitoring page', () => {
     expect(wrapper.vm.$api.json.mock.calls[0][0]).toMatch(/^\/v1\/network\/statistics\?start_time=/)
     expect(wrapper.vm.stats).toEqual([flow])
     expect(wrapper.vm.loading).toBe(false)
+  })
+
+  it('keeps the Socket.IO path at the root when the backend has its own address', () => {
+    mountPage()
+    expect(io.mock.calls[0][1].path).toBe('/socket.io')
+  })
+
+  it('reaches Socket.IO under the API path when the backend is behind /api', () => {
+    mountPage([flow], 'https://penm.example/api/')
+    expect(io.mock.calls[0][0]).toBe('https://penm.example')
+    expect(io.mock.calls[0][1].path).toBe('/api/socket.io')
   })
 
   it('disconnects the live feed when the page is left', () => {

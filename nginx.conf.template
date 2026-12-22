@@ -1,3 +1,9 @@
+# WebSocket upgrade for Socket.IO through /api/ (see the location below).
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
 server {
     listen 80;
     server_name _;
@@ -29,6 +35,27 @@ server {
     # Uncomment when TLS is configured:
     # add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     # ─────────────────────────────────────────────────────────────────────────
+
+    # Same-origin API: /api/<path> goes to the backend as /<path>, Socket.IO
+    # (/api/socket.io/) included. Used when the site has one hostname, as on
+    # the XTRUST-6G cluster: build with API_BASE_URL=https://<host>/api.
+    # BACKEND_UPSTREAM comes from nginx-compute-ws-url.envsh (default: the
+    # docker-compose service, http://backend:5555). ^~ keeps the regex
+    # locations below (static assets, dotfiles) from taking /api/ requests.
+    location ^~ /api/ {
+        proxy_pass ${BACKEND_UPSTREAM}/;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade           $http_upgrade;
+        proxy_set_header Connection        $connection_upgrade;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+        client_max_body_size 2g;      # pcap uploads (nginx default is 1 MB)
+        proxy_request_buffering off;
+        proxy_read_timeout 300s;      # long analyses; Socket.IO keeps its own pings
+        proxy_send_timeout 300s;
+    }
 
     # SPA fallback — all routes served by index.html
     location / {
