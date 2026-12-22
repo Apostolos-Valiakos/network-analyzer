@@ -4593,7 +4593,7 @@
           "consumes": [
             "application/json"
           ],
-          "description": "Starts a job that runs two existing functions in a row and returns its id at once (the job runs in the background; poll GET /v1/profile-scan/{job_id}):\n1. Profiling: the IP roles of an uploaded capture (source \"pcap\", the same role pipeline as /run_pipeline) or of the live network (source \"live\", the newest live role snapshot as GET /v1/network/roles/latest serves it). Kubernetes pods are added when known.\n2. Scanning: every IPv4 address whose role is not \"Unidentified\" (narrowed by \"roles\" and/or \"ips\" when given) is scanned by Nmap on the sensor, profile \"deep\" (nmap -sV) by default.\nThe result unifies both per IP. Jobs are stored, so a result survives a backend restart. The sensor runs one scan at a time: a job is refused (409) while another job runs, POST /v1/scan/start is refused while a job runs, and a job fails if the sensor is already scanning. At most PROFILE_SCAN_MAX_TARGETS (default 256) IPs per job. Scan only networks you are allowed to probe.\n",
+          "description": "Starts a job that runs two existing functions in a row and returns its id at once (the job runs in the background; poll GET /v1/profile-scan/{job_id}):\n1. Profiling: the IP roles of an uploaded capture (source \"pcap\", the same role pipeline as /run_pipeline) or of the live network (source \"live\", the newest live role snapshot as GET /v1/network/roles/latest serves it). Kubernetes pods are added when known.\n2. Scanning: every IPv4 address whose role is not \"Unidentified\" (narrowed by \"roles\" and/or \"ips\" when given) is scanned by Nmap on the sensor, profile \"deep\" (nmap -sV) by default. With include_k8s (default true), also the Kubernetes pods and Services PENM knows from the Hubble or Kubernetes API agents that are not in the traffic (seen during the capture; for \"live\", in the last PROFILE_SCAN_K8S_MINUTES, default 10), whatever \"roles\" and \"ips\" say. Service addresses are scanned with a TCP connect scan (nmap -sT -Pn), TCP only. They appear in the result's \"kubernetes\" list.\nThe result unifies both per IP. Jobs are stored, so a result survives a backend restart. The sensor runs one scan at a time: a job is refused (409) while another job runs, POST /v1/scan/start is refused while a job runs, and a job fails if the sensor is already scanning. At most PROFILE_SCAN_MAX_TARGETS (default 256) IPs per job, Kubernetes ones included; the sensor also refuses scans larger than SCAN_MAX_PROBES host x port probes. Scan only networks you are allowed to probe.\n",
           "parameters": [
             {
               "in": "body",
@@ -4605,6 +4605,11 @@
                   "source": "live"
                 },
                 "properties": {
+                  "include_k8s": {
+                    "default": true,
+                    "description": "Also scan the Kubernetes pods and Services not seen in the traffic.",
+                    "type": "boolean"
+                  },
                   "ips": {
                     "description": "Scan only these IPs (they must have a role).",
                     "items": {
@@ -4619,11 +4624,12 @@
                   },
                   "profile": {
                     "default": "deep",
-                    "description": "Nmap profile on the sensor: fast (-F), deep (-sV), vuln (-sV with the vulners script on ports 1-10000; slow).",
+                    "description": "Nmap profile on the sensor: fast (-F), deep (-sV), vuln (-sV with the vulners script on ports 1-10000; slow), 5g (deep plus TCP 7777 and the NodePorts 30000-32767, and the 5G/O-RAN UDP and SCTP ports; see POST /v1/scan/start).",
                     "enum": [
                       "fast",
                       "deep",
-                      "vuln"
+                      "vuln",
+                      "5g"
                     ],
                     "type": "string"
                   },
@@ -4686,7 +4692,7 @@
               }
             },
             "400": {
-              "description": "Bad request body (unknown source or profile, missing pcap_file_path, bad roles/ips).",
+              "description": "Bad request body (unknown source or profile, missing pcap_file_path, bad roles/ips, include_k8s not a boolean).",
               "schema": {
                 "properties": {
                   "error": {
@@ -4747,7 +4753,7 @@
             },
             {
               "default": "json",
-              "description": "csv columns: ip, role, confidence, scanned, host_state, hostname, open_ports (\"22/tcp ssh (OpenSSH 8.9); ...\"), cves, k8s_namespace, k8s_pod, reasoning.\n",
+              "description": "csv columns: section (roles, or kubernetes for the pods and Services not in the traffic; those rows come last and have no role), ip, role, confidence, scanned, host_state, hostname, open_ports (\"22/tcp ssh (OpenSSH 8.9); 2152/udp gtp-u [open|filtered]; ...\"), cves, k8s_kind (pod or service), k8s_namespace, k8s_pod (pod or Service name), reasoning.\n",
               "enum": [
                 "json",
                 "csv"
@@ -4786,7 +4792,8 @@
                     "enum": [
                       "fast",
                       "deep",
-                      "vuln"
+                      "vuln",
+                      "5g"
                     ],
                     "type": "string"
                   },
@@ -4848,6 +4855,7 @@
                                         "type": "string"
                                       },
                                       "state": {
+                                        "description": "open, or for UDP/SCTP also open|filtered (no answer).",
                                         "example": "open",
                                         "type": "string"
                                       },
@@ -4876,6 +4884,48 @@
                         },
                         "type": "array"
                       },
+                      "kubernetes": {
+                        "description": "Only when there were any. The pods and Services not in the traffic that the job scanned.",
+                        "items": {
+                          "properties": {
+                            "ip": {
+                              "example": "10.96.0.10",
+                              "type": "string"
+                            },
+                            "kind": {
+                              "enum": [
+                                "pod",
+                                "service"
+                              ],
+                              "type": "string"
+                            },
+                            "name": {
+                              "example": "kube-dns",
+                              "type": "string"
+                            },
+                            "namespace": {
+                              "example": "kube-system",
+                              "type": "string"
+                            },
+                            "scan": {
+                              "description": "As for hosts.",
+                              "type": "object"
+                            },
+                            "workload": {
+                              "description": "Pods only",
+                              "type": "string",
+                              "when known.": null
+                            },
+                            "workload_kind": {
+                              "description": "Pods only",
+                              "type": "string",
+                              "when known.": null
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
                       "roles_from": {
                         "description": "Where the roles came from: {\"source\": \"pcap\", \"pcap_file\"} or {\"source\": \"live\", \"snapshot_source\", \"snapshot_ts\"}.",
                         "type": "object"
@@ -4884,6 +4934,10 @@
                         "properties": {
                           "cves": {
                             "type": "integer"
+                          },
+                          "kubernetes": {
+                            "description": "Only when the job scanned Kubernetes pods/Services; the same counts for them (they are not in the counts above).",
+                            "type": "object"
                           },
                           "open_ports": {
                             "type": "integer"
@@ -4921,7 +4975,7 @@
                     "type": "string"
                   },
                   "targets": {
-                    "description": "IPs sent to Nmap.",
+                    "description": "IPs sent to Nmap, the Kubernetes ones included.",
                     "items": {
                       "type": "string"
                     },
@@ -5039,6 +5093,7 @@
                                 "type": "string"
                               },
                               "state": {
+                                "description": "open, or for UDP/SCTP also open|filtered (no answer; may be open).",
                                 "example": "open",
                                 "type": "string"
                               },
@@ -5118,7 +5173,7 @@
           "consumes": [
             "application/json"
           ],
-          "description": "Dispatches an active network probe to the Sensor VM, which runs Nmap asynchronously against the specified target(s). The request returns immediately with an acceptance acknowledgement; poll GET /v1/scan/results to retrieve the output once the scan completes.\nTwo targeting modes are supported. Pass a single \"target\" string (IP address, CIDR range, or hostname) for a single-target scan, or pass a \"targets\" array of IP addresses for a multi-target scan. Exactly one of the two fields must be present.\nThree scan profiles are available via the \"profile\" field. \"fast\" runs Nmap with the -F flag and scans the 100 most common ports (fastest option, completes in seconds). \"deep\" runs Nmap with -sV for service and version detection across all open ports (default). \"vuln\" combines version detection with the Vulners NSE script across the first 10000 ports, producing a list of known CVEs per service.\nAll string parameter values are validated against a strict allowlist (valid IPs, CIDRs, plain hostnames) before being forwarded to the Sensor VM. Shell metacharacters and encoded sequences are rejected with HTTP 400.\nRate limit is 5 requests per minute per authenticated user.\n",
+          "description": "Dispatches an active network probe to the Sensor VM, which runs Nmap asynchronously against the specified target(s). The request returns immediately with an acceptance acknowledgement; poll GET /v1/scan/results to retrieve the output once the scan completes.\nTwo targeting modes are supported. Pass a single \"target\" string (IP address, CIDR range, or hostname) for a single-target scan, or pass a \"targets\" array of IP addresses for a multi-target scan. Exactly one of the two fields must be present.\nFive scan profiles are available via the \"profile\" field. \"fast\" runs Nmap with the -F flag and scans the 100 most common TCP ports. \"deep\" runs Nmap with -sV on the 1000 most common TCP ports (default). \"vuln\" combines version detection with the Vulners NSE script across TCP ports 1-10000, producing a list of known CVEs per service. \"5g\" runs three Nmap commands without host discovery (-Pn): -sV on the 1000 most common TCP ports; -sV on TCP 7777 (Open5GS SBI) and 30000-32767 (Kubernetes NodePorts); and a UDP (-sU) + SCTP (-sY) scan of UDP 53, 2123, 2152, 8805 and SCTP 36421, 36422, 38412, 38472. UDP and SCTP ports that do not answer are reported as \"open|filtered\". \"custom\" uses the fields ports, scan_type, skip_discovery and version_detection (only allowed with this profile).\nNo profile scans every port: Nmap reports only what the profile probes.\nThe sensor refuses (400) a scan whose hosts x ports exceed SCAN_MAX_PROBES (default 1,000,000; a CIDR range counts all its addresses) and stops a scan after SCAN_TIMEOUT_MINUTES (default 60). UDP and SCTP scans need Nmap with raw-socket rights (the container sensor has them).\nAll string parameter values are validated against a strict allowlist (valid IPs, CIDRs, plain hostnames; for \"ports\" digits, commas and dashes) before being forwarded to the Sensor VM. Shell metacharacters and encoded sequences are rejected with HTTP 400.\nRate limit is 5 requests per minute per authenticated user.\n",
           "parameters": [
             {
               "in": "body",
@@ -5130,16 +5185,39 @@
                   "target": "192.168.1.0/24"
                 },
                 "properties": {
+                  "ports": {
+                    "description": "Custom profile only. Ports and ranges, e.g. \"22,7777,30000-32767\". Default: the 1000 most common ports of the scan type.",
+                    "example": "38412,36421,36422",
+                    "type": "string"
+                  },
                   "profile": {
                     "default": "deep",
-                    "description": "Nmap scan profile. \"fast\" uses -F (100 common ports). \"deep\" uses -sV (version detection). \"vuln\" uses version detection plus the Vulners NSE script on 10000 ports.\n",
+                    "description": "Nmap scan profile. \"fast\" uses -F (100 common ports). \"deep\" uses -sV (version detection). \"vuln\" uses version detection plus the Vulners NSE script on 10000 ports. \"5g\" adds the SBI port, the NodePorts and the 5G/O-RAN UDP and SCTP ports (see above). \"custom\" uses the four fields below.\n",
                     "enum": [
                       "fast",
                       "deep",
-                      "vuln"
+                      "vuln",
+                      "5g",
+                      "custom"
                     ],
                     "example": "deep",
                     "type": "string"
+                  },
+                  "scan_type": {
+                    "default": "tcp-syn",
+                    "description": "Custom profile only: -sS, -sT, -sU or -sY.",
+                    "enum": [
+                      "tcp-syn",
+                      "tcp-connect",
+                      "udp",
+                      "sctp"
+                    ],
+                    "type": "string"
+                  },
+                  "skip_discovery": {
+                    "default": false,
+                    "description": "Custom profile only. -Pn, scan every target even if it does not answer host discovery (needed for most Kubernetes Service addresses).",
+                    "type": "boolean"
                   },
                   "target": {
                     "description": "Single scan target — an IP address, CIDR notation, or hostname. Mutually exclusive with \"targets\".\n",
@@ -5157,6 +5235,11 @@
                       "type": "string"
                     },
                     "type": "array"
+                  },
+                  "version_detection": {
+                    "default": false,
+                    "description": "Custom profile only. -sV.",
+                    "type": "boolean"
                   }
                 },
                 "type": "object"
@@ -5184,7 +5267,7 @@
               }
             },
             "400": {
-              "description": "Invalid request. Returned when a parameter value contains shell metacharacters, an unrecognised character sequence, or fails IP / CIDR / hostname validation.\n",
+              "description": "Invalid request. Returned when a parameter value contains shell metacharacters, an unrecognised character sequence, or fails IP / CIDR / hostname / port validation; also by the sensor for an unknown profile or scan_type, custom fields with another profile, or a scan larger than SCAN_MAX_PROBES (its JSON then has \"status\": \"error\" and \"message\").\n",
               "schema": {
                 "properties": {
                   "error": {

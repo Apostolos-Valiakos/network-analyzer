@@ -25,9 +25,12 @@ parameters:
     default: json
     enum: [json, csv]
     description: >
-      csv columns: ip, role, confidence, scanned, host_state, hostname,
-      open_ports ("22/tcp ssh (OpenSSH 8.9); ..."), cves, k8s_namespace,
-      k8s_pod, reasoning.
+      csv columns: section (roles, or kubernetes for the pods and Services
+      not in the traffic; those rows come last and have no role), ip, role,
+      confidence, scanned, host_state, hostname, open_ports ("22/tcp ssh
+      (OpenSSH 8.9); 2152/udp gtp-u [open|filtered]; ..."), cves, k8s_kind
+      (pod or service), k8s_namespace, k8s_pod (pod or Service name),
+      reasoning.
 responses:
   200:
     description: The job (JSON), or its result (CSV).
@@ -37,13 +40,13 @@ responses:
         job_id: {type: string}
         status: {type: string, enum: [pending, profiling, scanning, completed, failed]}
         source: {type: string, enum: [pcap, live]}
-        profile: {type: string, enum: [fast, deep, vuln]}
+        profile: {type: string, enum: [fast, deep, vuln, 5g]}
         request: {type: object, description: The request's filters.}
         pcap_id: {type: string, description: For source "pcap".}
         targets:
           type: array
           items: {type: string}
-          description: IPs sent to Nmap.
+          description: IPs sent to Nmap, the Kubernetes ones included.
         warnings:
           type: array
           items: {type: string}
@@ -66,6 +69,22 @@ responses:
                 responding: {type: integer}
                 open_ports: {type: integer}
                 cves: {type: integer}
+                kubernetes:
+                  type: object
+                  description: Only when the job scanned Kubernetes pods/Services; the same counts for them (they are not in the counts above).
+            kubernetes:
+              type: array
+              description: Only when there were any. The pods and Services not in the traffic that the job scanned.
+              items:
+                type: object
+                properties:
+                  ip: {type: string, example: "10.96.0.10"}
+                  kind: {type: string, enum: [pod, service]}
+                  namespace: {type: string, example: "kube-system"}
+                  name: {type: string, example: "kube-dns"}
+                  workload: {type: string, description: Pods only, when known.}
+                  workload_kind: {type: string, description: Pods only, when known.}
+                  scan: {type: object, description: As for hosts.}
             hosts:
               type: array
               items:
@@ -90,7 +109,7 @@ responses:
                           properties:
                             port: {type: integer, example: 7777}
                             protocol: {type: string, example: "tcp"}
-                            state: {type: string, example: "open"}
+                            state: {type: string, example: "open", description: 'open, or for UDP/SCTP also open|filtered (no answer).'}
                             service: {type: string, example: "http"}
                             version: {type: string}
                             cves:

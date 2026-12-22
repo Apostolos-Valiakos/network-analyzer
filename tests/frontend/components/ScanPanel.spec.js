@@ -56,3 +56,19 @@ describe('ScanPanel result polling', () => {
     wrapper.destroy()
   })
 })
+
+describe('ScanPanel requests', () => {
+  test('the custom profile sends its options; others do not', () => {
+    const wrapper = mountPanel(jest.fn())
+    expect(wrapper.vm.payload()).toEqual({ targets: ['10.0.0.1'], profile: 'deep' })
+    wrapper.setData({ profile: '5g', customTarget: ' 10.16.0.84 ', ports: '22' })
+    expect(wrapper.vm.payload()).toEqual({ target: '10.16.0.84', profile: '5g' })
+    wrapper.setData({ profile: 'custom', scanType: 'sctp', ports: ' 38412, 36421 ',
+                      skipDiscovery: true })
+    expect(wrapper.vm.payload()).toEqual({ target: '10.16.0.84', profile: 'custom',
+      scan_type: 'sctp', skip_discovery: true, version_detection: false, ports: '38412,36421' })
+    wrapper.setData({ ports: '' })
+    expect(wrapper.vm.payload().ports).toBeUndefined()
+    wrapper.destroy()
+  })
+})

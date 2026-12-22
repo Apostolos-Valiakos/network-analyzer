@@ -12,17 +12,31 @@ description: >
   or pass a "targets" array of IP addresses for a multi-target scan.
   Exactly one of the two fields must be present.
 
-  Three scan profiles are available via the "profile" field.
-  "fast" runs Nmap with the -F flag and scans the 100 most common ports
-  (fastest option, completes in seconds).
-  "deep" runs Nmap with -sV for service and version detection across all
-  open ports (default).
-  "vuln" combines version detection with the Vulners NSE script across the
-  first 10000 ports, producing a list of known CVEs per service.
+  Five scan profiles are available via the "profile" field.
+  "fast" runs Nmap with the -F flag and scans the 100 most common TCP ports.
+  "deep" runs Nmap with -sV on the 1000 most common TCP ports (default).
+  "vuln" combines version detection with the Vulners NSE script across TCP
+  ports 1-10000, producing a list of known CVEs per service.
+  "5g" runs three Nmap commands without host discovery (-Pn): -sV on the
+  1000 most common TCP ports; -sV on TCP 7777 (Open5GS SBI) and
+  30000-32767 (Kubernetes NodePorts); and a UDP (-sU) + SCTP (-sY) scan of
+  UDP 53, 2123, 2152, 8805 and SCTP 36421, 36422, 38412, 38472. UDP and
+  SCTP ports that do not answer are reported as "open|filtered".
+  "custom" uses the fields ports, scan_type, skip_discovery and
+  version_detection (only allowed with this profile).
+
+  No profile scans every port: Nmap reports only what the profile probes.
+
+  The sensor refuses (400) a scan whose hosts x ports exceed
+  SCAN_MAX_PROBES (default 1,000,000; a CIDR range counts all its
+  addresses) and stops a scan after SCAN_TIMEOUT_MINUTES (default 60).
+  UDP and SCTP scans need Nmap with raw-socket rights (the container
+  sensor has them).
 
   All string parameter values are validated against a strict allowlist
-  (valid IPs, CIDRs, plain hostnames) before being forwarded to the Sensor
-  VM. Shell metacharacters and encoded sequences are rejected with HTTP 400.
+  (valid IPs, CIDRs, plain hostnames; for "ports" digits, commas and
+  dashes) before being forwarded to the Sensor VM. Shell metacharacters
+  and encoded sequences are rejected with HTTP 400.
 
   Rate limit is 5 requests per minute per authenticated user.
 consumes:
@@ -52,13 +66,32 @@ parameters:
           example: ["10.0.0.1", "10.0.0.5", "10.0.0.12"]
         profile:
           type: string
-          enum: [fast, deep, vuln]
+          enum: [fast, deep, vuln, 5g, custom]
           default: deep
           description: >
             Nmap scan profile. "fast" uses -F (100 common ports).
             "deep" uses -sV (version detection). "vuln" uses version
             detection plus the Vulners NSE script on 10000 ports.
+            "5g" adds the SBI port, the NodePorts and the 5G/O-RAN UDP and
+            SCTP ports (see above). "custom" uses the four fields below.
           example: "deep"
+        ports:
+          type: string
+          description: 'Custom profile only. Ports and ranges, e.g. "22,7777,30000-32767". Default: the 1000 most common ports of the scan type.'
+          example: "38412,36421,36422"
+        scan_type:
+          type: string
+          enum: [tcp-syn, tcp-connect, udp, sctp]
+          default: tcp-syn
+          description: 'Custom profile only: -sS, -sT, -sU or -sY.'
+        skip_discovery:
+          type: boolean
+          default: false
+          description: 'Custom profile only. -Pn, scan every target even if it does not answer host discovery (needed for most Kubernetes Service addresses).'
+        version_detection:
+          type: boolean
+          default: false
+          description: Custom profile only. -sV.
       example:
         target: "192.168.1.0/24"
         profile: "deep"
@@ -82,7 +115,10 @@ responses:
     description: >
       Invalid request. Returned when a parameter value contains shell
       metacharacters, an unrecognised character sequence, or fails
-      IP / CIDR / hostname validation.
+      IP / CIDR / hostname / port validation; also by the sensor for an
+      unknown profile or scan_type, custom fields with another profile,
+      or a scan larger than SCAN_MAX_PROBES (its JSON then has "status":
+      "error" and "message").
     schema:
       type: object
       properties:

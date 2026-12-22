@@ -65,7 +65,7 @@
       <li><strong>Behaviour clusters</strong>: IPs grouped by how they behave, with the suggested number of clusters. Each run is also saved in <a href="#history">History</a>.</li>
     </ul>
     The protocol stacks and clusters load after the rest; each section shows its own progress, and its own error with <em>Retry</em> if it fails.</li>
-  <li><em>Profile &amp; Scan</em> opens a dialog: choose the Nmap profile and which roles to scan (every role except Unidentified is ticked; untick UE and External/DN unless you may probe them), then <em>Start scan</em>. The sensor scans those IPs (a deep scan of a few hosts takes a minute or two); the roles table then shows open ports and CVEs per IP. Only one scan runs at a time.</li>
+  <li><em>Profile &amp; Scan</em> opens a dialog: choose the Nmap profile (see <a href="#mon-scan">Nmap scans</a>) and which roles to scan (every role except Unidentified is ticked; untick UE and External/DN unless you may probe them), then <em>Start scan</em>. <em>Also scan Kubernetes pods and Services not seen in the traffic</em> (on by default) adds the pods and Services the sensor's Kubernetes agents saw during the capture but that sent nothing in it. The sensor scans those IPs (a deep scan of a few hosts takes a minute or two, the 5G profile longer); the roles table then shows open ports and CVEs per IP, and a table below it lists the Kubernetes pods and Services. Only one scan runs at a time.</li>
   <li><em>Export roles</em> downloads the role summary as CSV or JSON; after a scan it also offers the unified roles-and-scan result (CSV: one row per IP). <em>Clear cached results</em> forgets the last result kept in your browser.</li>
 </ol>
 <p>The same role table is in <a href="#history">History</a> (<em>View Results</em>), and the file can be opened on the <a href="#clustering">Clustering</a> page (<em>Open in Clustering</em>).</p>
@@ -132,11 +132,27 @@
 <h3 id="mon-scan">Nmap scans</h3>
 <p>Scans devices from the sensor, to see their open ports and services:</p>
 <ol class="steps">
-  <li>Choose a profile: <em>Fast Scan</em> (100 common ports), <em>Deep Version Scan</em> (service versions) or <em>Vulnerability Scan</em> (10,000 ports plus known vulnerabilities; slowest).</li>
+  <li>Choose a profile (table below).</li>
   <li>Enter a <em>Custom Target</em> (address or range such as <code>192.168.100.1/26</code>), or leave it blank to scan the devices found by the last live analysis.</li>
+  <li>For <em>Custom</em>, choose the scan type, the ports (for example <code>22,7777,30000-32767</code>; empty means the 1000 most common ports of that type), and whether to skip host discovery and detect versions.</li>
   <li><em>Launch Background Scan</em>. Results appear per host when the scan finishes; <em>Download CSV</em> saves them.</li>
 </ol>
-<div class="warn"><p>Scans send active traffic. Only scan networks you are allowed to test. There is one scan at a time for all users: a new scan replaces the previous results. At most 5 scan requests per minute.</p></div>
+<table>
+  <tr><th>Profile</th><th>What it scans</th></tr>
+  <tr><td>Fast Scan</td><td>The 100 most common TCP ports (<code>nmap -F</code>)</td></tr>
+  <tr><td>Deep Version Scan</td><td>The 1000 most common TCP ports, with service versions (<code>nmap -sV</code>)</td></tr>
+  <tr><td>Vulnerability Scan</td><td>TCP ports 1-10000, with versions and known vulnerabilities (slowest of the TCP scans)</td></tr>
+  <tr><td>5G / O-RAN ports</td><td>Without host discovery: the 1000 most common TCP ports with versions; TCP 7777 (Open5GS SBI) and 30000-32767 (Kubernetes NodePorts) with versions; UDP 53 (DNS), 2123 (GTP-C), 2152 (GTP-U), 8805 (PFCP); SCTP 36421 and 36422 (E2), 38412 (NGAP), 38472 (F1-C). Slow</td></tr>
+  <tr><td>Custom</td><td>TCP SYN, TCP connect, UDP or SCTP, on the ports you give</td></tr>
+</table>
+<p>What the scans do not see:</p>
+<ul>
+  <li>Only the ports of the chosen profile are probed. NodePorts and the 5G UDP/SCTP ports are only in the 5G and Custom profiles.</li>
+  <li>A UDP or SCTP port that does not answer is shown as <code>open|filtered</code>: it may be open (PFCP and GTP-U ignore Nmap's probes) or a firewall drops the probe. Closed ports are not listed.</li>
+  <li>Kubernetes Service addresses (ClusterIPs) usually do not answer the normal scan. Scan them with <em>Custom</em>, <em>TCP connect</em> and <em>Skip host discovery</em>. <em>Profile &amp; Scan</em> on the Analyze page does this by itself, TCP only.</li>
+  <li>Hosts that are not in the target list are not found. A blank target scans only the devices of the last live analysis.</li>
+</ul>
+<div class="warn"><p>Scans send active traffic. Only scan networks you are allowed to test. There is one scan at a time for all users: a new scan replaces the previous results. At most 5 scan requests per minute. The sensor refuses scans larger than 1,000,000 host-port probes (a <code>/16</code> range with the Deep profile is 65 million) and stops a scan after 60 minutes; both can be changed on the sensor (<code>SCAN_MAX_PROBES</code>, <code>SCAN_TIMEOUT_MINUTES</code>).</p></div>
 
 <h2 id="users">7. Users (admins)</h2>
 <p><em>Users</em> lists all accounts. Create one with <em>Username</em>, <em>Password (min 8 characters)</em> and optionally <em>Admin</em>; delete with the bin icon. Admins see all users' files in History and can manage accounts; other users see only their own files.</p>

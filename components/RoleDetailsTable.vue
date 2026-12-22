@@ -109,7 +109,7 @@
             </thead>
             <tbody>
               <tr v-for="port in item.scan.ports" :key="port.port + '/' + port.protocol">
-                <td>{{ port.port }}/{{ port.protocol }}</td>
+                <td>{{ port.port }}/{{ port.protocol }}<span v-if="port.state && port.state !== 'open'" class="text-dim"> ({{ port.state }})</span></td>
                 <td>{{ port.service || "—" }}</td>
                 <td>{{ port.version || "—" }}</td>
                 <td>{{ (port.cves || []).join(", ") || "—" }}</td>
@@ -217,7 +217,8 @@ export default {
   },
   methods: {
     portLabel(port) {
-      return `${port.port}/${port.protocol}` + (port.service ? ` ${port.service}` : "");
+      return `${port.port}/${port.protocol}` + (port.service ? ` ${port.service}` : "") +
+        (port.state && port.state !== "open" ? ` (${port.state})` : "");
     },
     planeLabel(groupKey) {
       return planeLabelFromGroupKey(groupKey);
