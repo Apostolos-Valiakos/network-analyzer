@@ -75,6 +75,10 @@ build() {
         kpm-mon-xapp)
             build_kpm_mon_xapp
             load kpm-mon-xapp:621ade2 ;;
+        hw-python)
+            # O-RAN SC's hw-python 1.1.1 with SdlManager.py patched (see its Dockerfile)
+            sudo docker build -t hw-python-sdlfix:1.1.1 "$ORAN_IMAGES/hw-python"
+            load hw-python-sdlfix:1.1.1 ;;
         penm-backend)
             sudo docker build -t penm-backend:local "$REPO/server"
             load penm-backend:local ;;
@@ -95,7 +99,7 @@ build() {
     esac
 }
 
-ALL="open5gs open5gs-webui srsran-cu-zmq srsran-du-zmq srsue kpm-mon-xapp penm-backend penm-frontend penm-sensor"
+ALL="open5gs open5gs-webui srsran-cu-zmq srsran-du-zmq srsue kpm-mon-xapp hw-python penm-backend penm-frontend penm-sensor"
 
 for name in ${*:-$ALL}; do
     echo "==================== $name"
