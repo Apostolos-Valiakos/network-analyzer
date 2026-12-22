@@ -778,15 +778,25 @@ e2_wait_connected() {   # e2_wait_connected <seconds>: prints the CONNECTED coun
     echo "$n"
 }
 
-restart_ran_pods() {   # restart_ran_pods <du deployment>: CU first, then the DU (and srsUE) on it
-    kubectl -n team-5g rollout restart deploy/srsran-cu
-    rollout team-5g deploy/srsran-cu 600
-    kubectl -n team-5g rollout restart "deploy/$1"
+# e2mgr rejects an E2 Setup from a node that disconnected less than 10 s ago
+# ("nodeB entity disconnection in progress", E2 Setup Failure, TimeToWait 60 s;
+# e2mgr's e2_setup_request_notification_handler.go), and srsRAN does not retry.
+# A rollout restart brings the new pod up within those 10 s, so RAN pods are
+# restarted by stopping them, waiting, and starting them again.
+E2_RECONNECT_WAIT=15
+
+restart_e2_pod() {   # restart_e2_pod <deployment> (label app=<deployment>, team-5g)
+    kubectl -n team-5g scale "deploy/$1" --replicas=0
+    kubectl -n team-5g wait --for=delete pod -l "app=$1" --timeout=180s >/dev/null 2>&1 || true
+    sleep "$E2_RECONNECT_WAIT"
+    kubectl -n team-5g scale "deploy/$1" --replicas=1
     rollout team-5g "deploy/$1" 600
-    if [ "$1" = srsran-du ]; then
-        kubectl -n team-5g rollout restart deploy/srsue
-        rollout team-5g deploy/srsue 600
-    fi
+}
+
+restart_ran_pods() {   # restart_ran_pods <du deployment>: CU first, then the DU (and srsUE) on it
+    restart_e2_pod srsran-cu
+    restart_e2_pod "$1"
+    if [ "$1" = srsran-du ]; then restart_e2_pod srsue; fi
 }
 
 step_ran() {
@@ -803,14 +813,14 @@ step_ran() {
     local du_existed=0
     kubectl -n team-5g get "deploy/$du" >/dev/null 2>&1 && du_existed=1
     if [ $switched = 1 ] && [ $cu_existed = 1 ]; then
-        note "restarting the CU so the new DU sets up F1 and E2 with a clean CU"
-        kubectl -n team-5g rollout restart deploy/srsran-cu
+        note "restarting the CU so the new DU sets up F1 and E2 with a clean CU (stop, ${E2_RECONNECT_WAIT} s, start)"
+        restart_e2_pod srsran-cu
     fi
     rollout team-5g deploy/srsran-cu 600
     if [ $switched = 1 ] && [ $du_existed = 1 ]; then
         # this mode's DU is left from a failed run: it must reconnect to the restarted CU
-        kubectl -n team-5g rollout restart "deploy/$du"
-        if [ "$du" = srsran-du ]; then kubectl -n team-5g rollout restart deploy/srsue; fi
+        restart_e2_pod "$du"
+        if [ "$du" = srsran-du ]; then restart_e2_pod srsue; fi
     fi
     if [ "$RAN_MODE" = b210 ]; then
         kubectl apply -f "$d/srsran-du-b210.yaml"
@@ -843,11 +853,17 @@ step_ran() {
     local n cu_nodes
     n=$(e2_wait_connected 240)
     cu_nodes=$(e2_connected_names | grep -vc '^gnbd_' || true)
+    # srsRAN does not retry an aborted or refused E2 Setup (the CU started
+    # before the RIC after a reboot; e2mgr's 10 s rule after a quick restart):
+    # restart the missing side once, stopped for E2_RECONNECT_WAIT seconds.
     if [ "$n" -lt 3 ] && [ "$cu_nodes" -lt 2 ]; then
-        # srsRAN does not retry an aborted E2 Setup (e.g. the CU started before
-        # the RIC after a reboot): restart the CU once, then the DU on it.
         note "only $cu_nodes CU E2 node(s) CONNECTED: restarting the CU and the DU once"
         restart_ran_pods "$du"
+        n=$(e2_wait_connected 240)
+    elif [ "$n" -lt 3 ]; then
+        note "the DU's E2 node is not CONNECTED: restarting the DU once"
+        restart_e2_pod "$du"
+        if [ "$du" = srsran-du ]; then restart_e2_pod srsue; fi
         n=$(e2_wait_connected 240)
     fi
     if [ "$n" -ge 3 ]; then ok "e2mgr: $n E2 nodes CONNECTED (DU, CU-CP, CU-UP)"
