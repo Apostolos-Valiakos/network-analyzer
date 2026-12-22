@@ -78,21 +78,21 @@ APPMGR_URL="https://github.com/o-ran-sc/ric-plt-appmgr"
 APPMGR_COMMIT="2f70f24239"
 HW_PYTHON_URL="https://github.com/o-ran-sc/ric-app-hw-python"
 HW_PYTHON_COMMIT="b06ff0b303"
-# O-RAN SC hw-python 1.1.1 with SdlManager.py patched (images/hw-python: the
-# upstream image stops at start-up once a gNB is registered over E2)
-HW_PYTHON_IMAGE="hw-python-sdlfix:1.1.1"
-HW_PYTHON_CHART_VERSION="1.0.1"   # 1.0.0 = upstream image; chartmuseum refuses re-uploads
+# O-RAN SC hw-python 1.1.1 with SdlManager.py and SubscriptionManager.py patched
+# (images/hw-python: upstream stops at start-up once a gNB is registered over E2)
+HW_PYTHON_IMAGE="hw-python-patched:1.1.1-p2"
+HW_PYTHON_CHART_VERSION="1.0.2"   # 1.0.0 upstream image, 1.0.1 first patch; chartmuseum refuses re-uploads
 CHARTMUSEUM_IMAGE="chartmuseum/chartmuseum:v0.15.0"
 SRSUE_IMSI="999700123456780"
 # image -> name for build-images.sh; srsue only in ZMQ mode (images_for_mode)
 declare -A IMAGE_BUILD=(
   [open5gs:2.7.6]=open5gs [open5gs-webui:2.7.6]=open5gs-webui
   [srsran-cu:25.10-zmq]=srsran-cu-zmq [srsran-du:24.10-zmq]=srsran-du-zmq
-  [srsue:23.11]=srsue [kpm-mon-xapp:621ade2]=kpm-mon-xapp [hw-python-sdlfix:1.1.1]=hw-python
+  [srsue:23.11]=srsue [kpm-mon-xapp:621ade2]=kpm-mon-xapp [hw-python-patched:1.1.1-p2]=hw-python
   [penm-backend:local]=penm-backend [penm-frontend:local]=penm-frontend [penm-sensor:local]=penm-sensor
 )
 IMAGE_ORDER=(open5gs:2.7.6 open5gs-webui:2.7.6 srsran-cu:25.10-zmq srsran-du:24.10-zmq
-             srsue:23.11 kpm-mon-xapp:621ade2 hw-python-sdlfix:1.1.1 penm-backend:local penm-frontend:local penm-sensor:local)
+             srsue:23.11 kpm-mon-xapp:621ade2 hw-python-patched:1.1.1-p2 penm-backend:local penm-frontend:local penm-sensor:local)
 
 # RAN objects in team-5g per mode, by name: switching mode deletes the other
 # mode's. The CU (srsran-cu, srsran-cu-f1u, srsran-cu-config) is shared.
@@ -917,21 +917,16 @@ step_penm() {
     ok "PENM UI at http://$VM_IP:30080"
 }
 
-hw_python_healthy() {
-    local svc code1 code2
-    svc=$(kubectl -n ricxapp get svc -o name | grep 'hw-python.*http' | head -1)
-    [ -n "$svc" ] || return 1
-    port_forward ricxapp "${svc#service/}" 18081 8080 || return 1
-    code1=$(curl -s -o /dev/null -m 5 -w '%{http_code}' localhost:18081/ric/v1/health/alive)
-    code2=$(curl -s -o /dev/null -m 5 -w '%{http_code}' localhost:18081/ric/v1/health/ready)
-    port_forward_stop
-    [ "$code1" = 200 ] && [ "$code2" = 200 ]
+hw_python_pod() {   # the Running, not terminating hw-python pod on the patched image
+    kubectl -n ricxapp get pods -o jsonpath='{range .items[*]}{.metadata.name} {.spec.containers[0].image} {.status.phase} {.metadata.deletionTimestamp}{"\n"}{end}' \
+        | awk -v img="$HW_PYTHON_IMAGE" 'index($2, img) && $3 == "Running" && $4 == "" {print $1; exit}'
 }
+hw_python_running() { [ -n "$(hw_python_pod)" ]; }
 
 step_hw_python() {
     # The patched image is built in "images"; installs from before it existed build it here.
     if ! sudo ctr -n k8s.io images ls -q | grep -qx "docker.io/library/$HW_PYTHON_IMAGE"; then
-        note "building $HW_PYTHON_IMAGE (O-RAN SC hw-python 1.1.1 with SdlManager.py patched)"
+        note "building $HW_PYTHON_IMAGE (O-RAN SC hw-python 1.1.1, start-up patched)"
         bash "$REPO_DIR/deploy/k8s-oran/scripts/build-images.sh" hw-python
     fi
     sudo env HW_IMAGE="$HW_PYTHON_IMAGE" HW_CHART_VERSION="$HW_PYTHON_CHART_VERSION" \
@@ -999,11 +994,20 @@ fi
 [ "$(release_chart)" = "hw-python-$HW_CHART_VERSION" ] \
     || { echo "helm has no hw-python $HW_CHART_VERSION release in ricxapp" >&2; exit 1; }
 ROOT
-    retry 300 10 bash -c "kubectl -n ricxapp get pods -o jsonpath='{.items[*].spec.containers[*].image}' | grep -q '$HW_PYTHON_IMAGE' && kubectl -n ricxapp get pods --no-headers | grep hw-python | grep -v Terminating | grep -q ' Running '" \
-        || fail "hw-python pod not Running after 5 min:
+    # hw-python has no HTTP server (its health check is an RMR message), so the
+    # check is: the patched pod runs and its start-up raised nothing for 60 s.
+    local pod="" restarts
+    retry 300 10 hw_python_running \
+        || fail "no Running hw-python pod with image $HW_PYTHON_IMAGE after 5 min:
 $(kubectl -n ricxapp get pods 2>&1)"
-    retry 120 10 hw_python_healthy || fail "hw-python health URLs do not both return 200"
-    ok "hw-python ($HW_PYTHON_IMAGE) running, /ric/v1/health/alive and /ready return 200"
+    pod=$(hw_python_pod)
+    sleep 60
+    restarts=$(kubectl -n ricxapp get pod "$pod" -o jsonpath='{.status.containerStatuses[0].restartCount}' 2>/dev/null || echo "?")
+    if kubectl -n ricxapp logs "$pod" 2>/dev/null | grep -q Traceback || [ "$restarts" != 0 ]; then
+        fail "hw-python ($pod) failed at start-up (restarts: $restarts):
+$(kubectl -n ricxapp logs "$pod" 2>&1 | grep -v 'RMR \[INFO\] sends' | tail -25)"
+    fi
+    ok "hw-python ($HW_PYTHON_IMAGE) running, no error at start-up for 60 s ($pod)"
 }
 
 appmgr_knows_kpm() {
