@@ -1,0 +1,123 @@
+# srsRAN DU (24.10, commit 9d5dd742a7) on a USRP B210: the physical-radio
+# alternative to srsran-du.yaml + srsue.yaml (install-oran.sh --ran b210).
+# It uses the same image as the ZMQ DU (srsran-du:24.10-zmq is built with UHD
+# and the b2xx FPGA images too) and the same CU (srsran-cu.yaml).
+#
+# Radio settings are those of the B210 testbed (deploy/k8s/10-5g/srsran-gnb.yaml),
+# unchanged: band 3 FDD, DL ARFCN 368500, 5 MHz, SCS 15 kHz, PCI 1, PLMN 99970,
+# TAC 1, B210 serial 36C3E07, TX/RX gain 70, internal clock. UEs are phones or
+# routers with SIMs; add their subscribers in the Open5GS WebUI.
+#
+# Wiring as the ZMQ DU: F1-C to the srsran-cu Service, F1-U downlink to this
+# pod's IP (nru.ext_addr), E2 to e2term's NodePort 32222 on the node IP.
+#
+# The name differs from the B210 testbed's srsran-gnb on purpose:
+# install-oran.sh deletes these objects by name when switching to ZMQ.
+#
+# UNTESTED on Kubernetes with the O-RAN SC RIC.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: srsran-du-b210-config
+  namespace: team-5g
+data:
+  du.yaml: |
+    gnb_id: 2
+    gnb_id_bit_length: 22
+    gnb_du_id: 1
+
+    f1ap:
+      cu_cp_addr: ${CU_IP}
+      bind_addr: ${POD_IP}
+
+    nru:
+      bind_addr: ${POD_IP}
+      ext_addr: ${POD_IP}
+
+    cell_cfg:
+      dl_arfcn: 368500
+      band: 3
+      channel_bandwidth_MHz: 5
+      common_scs: 15
+      plmn: "99970"
+      tac: 1
+      pci: 1
+
+    ru_sdr:
+      device_driver: uhd
+      device_args: type=b200,serial=36C3E07
+      srate: 5.76
+      tx_gain: 70
+      rx_gain: 70
+      sync: internal
+      clock: internal
+
+    e2:
+      enable_du_e2: true
+      addr: ${RIC_IP}
+      port: 32222              # e2term's NodePort (ric-dep: 32222 + index)
+      bind_addr: ${POD_IP}
+      e2sm_kpm_enabled: true
+      e2sm_rc_enabled: true
+
+    log:
+      filename: stdout
+      all_level: info
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: srsran-du-b210
+  namespace: team-5g
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate     # never two DUs on one B210
+  selector:
+    matchLabels:
+      app: srsran-du-b210
+  template:
+    metadata:
+      labels:
+        app: srsran-du-b210
+        app.kubernetes.io/part-of: ran
+    spec:
+      nodeSelector:
+        xtrust6g-node: penm
+      containers:
+        - name: du
+          image: srsran-du:24.10-zmq
+          imagePullPolicy: IfNotPresent
+          command: ["render.sh", "/config/du.yaml", "/etc/srsran/du.yaml", "--",
+                    "srsdu", "-c", "/etc/srsran/du.yaml"]
+          env:
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            - name: RESOLVE
+              value: "CU_IP=srsran-cu.team-5g.svc.cluster.local RIC_IP=$(HOST_IP)"
+          securityContext:
+            privileged: true    # USB access to the B210 and real-time scheduling
+          # As the ZMQ DU, so it fits the same VM; the B210 testbed gives the
+          # DU 4 dedicated CPUs (requests == limits) for real-time stability.
+          resources:
+            requests: { cpu: "2", memory: 2Gi }
+            limits: { cpu: "4", memory: 4Gi }
+          volumeMounts:
+            - name: config
+              mountPath: /config/du.yaml
+              subPath: du.yaml
+            - name: usb
+              mountPath: /dev/bus/usb
+      volumes:
+        - name: config
+          configMap:
+            name: srsran-du-b210-config
+        - name: usb
+          hostPath:
+            path: /dev/bus/usb
