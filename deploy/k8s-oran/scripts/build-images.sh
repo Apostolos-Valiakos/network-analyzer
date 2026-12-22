@@ -75,6 +75,10 @@ build() {
         kpm-mon-xapp)
             build_kpm_mon_xapp
             load kpm-mon-xapp:621ade2 ;;
+        hw-python)
+            # O-RAN SC's hw-python 1.1.1 with two start-up files patched (see its Dockerfile)
+            sudo docker build -t hw-python-patched:1.1.1-p2 "$ORAN_IMAGES/hw-python"
+            load hw-python-patched:1.1.1-p2 ;;
         penm-backend)
             sudo docker build -t penm-backend:local "$REPO/server"
             load penm-backend:local ;;
@@ -95,11 +99,11 @@ build() {
     esac
 }
 
-ALL="open5gs open5gs-webui srsran-cu-zmq srsran-du-zmq srsue kpm-mon-xapp penm-backend penm-frontend penm-sensor"
+ALL="open5gs open5gs-webui srsran-cu-zmq srsran-du-zmq srsue kpm-mon-xapp hw-python penm-backend penm-frontend penm-sensor"
 
 for name in ${*:-$ALL}; do
     echo "==================== $name"
     build "$name"
 done
 
-sudo crictl images | grep -E 'open5gs|srsran|srsue|kpm-mon-xapp|penm' || true
+sudo ctr -n k8s.io images ls -q | grep -E 'open5gs|srsran|srsue|kpm-mon-xapp|hw-python|penm' || true

@@ -78,18 +78,21 @@ APPMGR_URL="https://github.com/o-ran-sc/ric-plt-appmgr"
 APPMGR_COMMIT="2f70f24239"
 HW_PYTHON_URL="https://github.com/o-ran-sc/ric-app-hw-python"
 HW_PYTHON_COMMIT="b06ff0b303"
-HW_PYTHON_IMAGE_TAG="1.1.1"
+# O-RAN SC hw-python 1.1.1 with SdlManager.py and SubscriptionManager.py patched
+# (images/hw-python: upstream stops at start-up once a gNB is registered over E2)
+HW_PYTHON_IMAGE="hw-python-patched:1.1.1-p2"
+HW_PYTHON_CHART_VERSION="1.0.2"   # 1.0.0 upstream image, 1.0.1 first patch; chartmuseum refuses re-uploads
 CHARTMUSEUM_IMAGE="chartmuseum/chartmuseum:v0.15.0"
 SRSUE_IMSI="999700123456780"
 # image -> name for build-images.sh; srsue only in ZMQ mode (images_for_mode)
 declare -A IMAGE_BUILD=(
   [open5gs:2.7.6]=open5gs [open5gs-webui:2.7.6]=open5gs-webui
   [srsran-cu:25.10-zmq]=srsran-cu-zmq [srsran-du:24.10-zmq]=srsran-du-zmq
-  [srsue:23.11]=srsue [kpm-mon-xapp:621ade2]=kpm-mon-xapp
+  [srsue:23.11]=srsue [kpm-mon-xapp:621ade2]=kpm-mon-xapp [hw-python-patched:1.1.1-p2]=hw-python
   [penm-backend:local]=penm-backend [penm-frontend:local]=penm-frontend [penm-sensor:local]=penm-sensor
 )
 IMAGE_ORDER=(open5gs:2.7.6 open5gs-webui:2.7.6 srsran-cu:25.10-zmq srsran-du:24.10-zmq
-             srsue:23.11 kpm-mon-xapp:621ade2 penm-backend:local penm-frontend:local penm-sensor:local)
+             srsue:23.11 kpm-mon-xapp:621ade2 hw-python-patched:1.1.1-p2 penm-backend:local penm-frontend:local penm-sensor:local)
 
 # RAN objects in team-5g per mode, by name: switching mode deletes the other
 # mode's. The CU (srsran-cu, srsran-cu-f1u, srsran-cu-config) is shared.
@@ -510,7 +513,7 @@ step_clone_repo() {
     fi
     local f
     for f in deploy/k8s-oran/00-node/install-kubernetes.sh deploy/k8s-oran/00-node/kubeadm-config.yaml \
-             deploy/k8s-oran/scripts/build-images.sh \
+             deploy/k8s-oran/scripts/build-images.sh deploy/k8s-oran/images/hw-python/Dockerfile \
              deploy/k8s-oran/10-5g/srsran-du.yaml deploy/k8s-oran/10-5g/srsran-du-b210.yaml \
              deploy/k8s/images/srsran/Dockerfile; do
         [ -f "$REPO_DIR/$f" ] || fail "$f is missing on branch $BRANCH: commit and push deploy/k8s-oran first"
@@ -765,6 +768,27 @@ remove_ran_objects() {   # remove_ran_objects <mode>: delete that mode's RAN obj
     return $existed
 }
 
+e2_wait_connected() {   # e2_wait_connected <seconds>: prints the CONNECTED count at the end
+    local n=0 end=$((SECONDS + $1))
+    while [ $SECONDS -lt $end ]; do
+        n=$(e2_connected_count)
+        [ "$n" -ge 3 ] && break
+        sleep 15
+    done
+    echo "$n"
+}
+
+restart_ran_pods() {   # restart_ran_pods <du deployment>: CU first, then the DU (and srsUE) on it
+    kubectl -n team-5g rollout restart deploy/srsran-cu
+    rollout team-5g deploy/srsran-cu 600
+    kubectl -n team-5g rollout restart "deploy/$1"
+    rollout team-5g "deploy/$1" 600
+    if [ "$1" = srsran-du ]; then
+        kubectl -n team-5g rollout restart deploy/srsue
+        rollout team-5g deploy/srsue 600
+    fi
+}
+
 step_ran() {
     local d="$REPO_DIR/deploy/k8s-oran/10-5g" other du switched=0
     if [ "$RAN_MODE" = b210 ]; then other=zmq du=srsran-du-b210; else other=b210 du=srsran-du; fi
@@ -773,11 +797,21 @@ step_ran() {
     local cu_existed=0
     kubectl -n team-5g get deploy/srsran-cu >/dev/null 2>&1 && cu_existed=1
     kubectl apply -f "$d/srsran-cu.yaml"
+    # A switch is also seen from the saved DEPLOYED_RAN, so a run that failed
+    # after removing the other mode's objects still restarts the CU next time.
+    if [ -n "$DEPLOYED_RAN" ] && [ "$DEPLOYED_RAN" != "$RAN_MODE" ]; then switched=1; fi
+    local du_existed=0
+    kubectl -n team-5g get "deploy/$du" >/dev/null 2>&1 && du_existed=1
     if [ $switched = 1 ] && [ $cu_existed = 1 ]; then
         note "restarting the CU so the new DU sets up F1 and E2 with a clean CU"
         kubectl -n team-5g rollout restart deploy/srsran-cu
     fi
     rollout team-5g deploy/srsran-cu 600
+    if [ $switched = 1 ] && [ $du_existed = 1 ]; then
+        # this mode's DU is left from a failed run: it must reconnect to the restarted CU
+        kubectl -n team-5g rollout restart "deploy/$du"
+        if [ "$du" = srsran-du ]; then kubectl -n team-5g rollout restart deploy/srsue; fi
+    fi
     if [ "$RAN_MODE" = b210 ]; then
         kubectl apply -f "$d/srsran-du-b210.yaml"
         rollout team-5g deploy/srsran-du-b210 600
@@ -806,12 +840,16 @@ step_ran() {
     else
         problem "F1 Setup: no \"F1 Setup\" in the CU log within 3 min (kubectl -n team-5g logs deploy/srsran-du)"
     fi
-    local n=0 end=$((SECONDS + 240))
-    while [ $SECONDS -lt $end ]; do
-        n=$(e2_connected_count)
-        [ "$n" -ge 3 ] && break
-        sleep 15
-    done
+    local n cu_nodes
+    n=$(e2_wait_connected 240)
+    cu_nodes=$(e2_connected_names | grep -vc '^gnbd_' || true)
+    if [ "$n" -lt 3 ] && [ "$cu_nodes" -lt 2 ]; then
+        # srsRAN does not retry an aborted E2 Setup (e.g. the CU started before
+        # the RIC after a reboot): restart the CU once, then the DU on it.
+        note "only $cu_nodes CU E2 node(s) CONNECTED: restarting the CU and the DU once"
+        restart_ran_pods "$du"
+        n=$(e2_wait_connected 240)
+    fi
     if [ "$n" -ge 3 ]; then ok "e2mgr: $n E2 nodes CONNECTED (DU, CU-CP, CU-UP)"
     else problem "E2: only $n of 3 E2 nodes CONNECTED in e2mgr after 4 min (DU/CU logs, e2term log in ricplt)"; fi
     # The DU's node among the CONNECTED ones (a removed DU may still be listed, disconnected)
@@ -879,19 +917,20 @@ step_penm() {
     ok "PENM UI at http://$VM_IP:30080"
 }
 
-hw_python_healthy() {
-    local svc code1 code2
-    svc=$(kubectl -n ricxapp get svc -o name | grep 'hw-python.*http' | head -1)
-    [ -n "$svc" ] || return 1
-    port_forward ricxapp "${svc#service/}" 18081 8080 || return 1
-    code1=$(curl -s -o /dev/null -m 5 -w '%{http_code}' localhost:18081/ric/v1/health/alive)
-    code2=$(curl -s -o /dev/null -m 5 -w '%{http_code}' localhost:18081/ric/v1/health/ready)
-    port_forward_stop
-    [ "$code1" = 200 ] && [ "$code2" = 200 ]
+hw_python_pod() {   # the Running, not terminating hw-python pod on the patched image
+    kubectl -n ricxapp get pods -o jsonpath='{range .items[*]}{.metadata.name} {.spec.containers[0].image} {.status.phase} {.metadata.deletionTimestamp}{"\n"}{end}' \
+        | awk -v img="$HW_PYTHON_IMAGE" 'index($2, img) && $3 == "Running" && $4 == "" {print $1; exit}'
 }
+hw_python_running() { [ -n "$(hw_python_pod)" ]; }
 
 step_hw_python() {
-    sudo env HW_TAG="$HW_PYTHON_IMAGE_TAG" CM_IMAGE="$CHARTMUSEUM_IMAGE" \
+    # The patched image is built in "images"; installs from before it existed build it here.
+    if ! sudo ctr -n k8s.io images ls -q | grep -qx "docker.io/library/$HW_PYTHON_IMAGE"; then
+        note "building $HW_PYTHON_IMAGE (O-RAN SC hw-python 1.1.1, start-up patched)"
+        bash "$REPO_DIR/deploy/k8s-oran/scripts/build-images.sh" hw-python
+    fi
+    sudo env HW_IMAGE="$HW_PYTHON_IMAGE" HW_CHART_VERSION="$HW_PYTHON_CHART_VERSION" \
+         CM_IMAGE="$CHARTMUSEUM_IMAGE" \
          APPMGR_URL="$APPMGR_URL" APPMGR_COMMIT="$APPMGR_COMMIT" \
          DMS_DOCKERFILE="$REPO_DIR/deploy/k8s-oran/images/dms-cli/Dockerfile" \
          HW_URL="$HW_PYTHON_URL" HW_COMMIT="$HW_PYTHON_COMMIT" \
@@ -926,22 +965,49 @@ dms_cli() {
 [ -d /root/hw-python/.git ] || git clone "$HW_URL" /root/hw-python
 git -C /root/hw-python checkout -q "$HW_COMMIT"
 cd /root/hw-python/init
-jq --arg t "$HW_TAG" '.containers[0].image.tag = $t' config-file.json > "config-file-$HW_TAG.json"
+# The locally built, patched image (containerd: docker.io/library/<name>:<tag>;
+# the chart's pull policy is IfNotPresent, so nothing is pulled).
+jq --arg n "library/${HW_IMAGE%%:*}" --arg t "${HW_IMAGE##*:}" --arg v "$HW_CHART_VERSION" \
+   '.version = $v | .containers[0].image.registry = "docker.io"
+    | .containers[0].image.name = $n | .containers[0].image.tag = $t' \
+   config-file.json > config-file-penm.json
 
-dms_cli onboard "config-file-$HW_TAG.json" schema.json
-dms_cli get_charts_list | grep -q hw-python || { echo "hw-python chart not in chartmuseum after onboard" >&2; exit 1; }
-if helm -n ricxapp list -q | grep -q hw-python; then
-    echo "hw-python already installed in ricxapp"
+if curl -sf "localhost:8090/api/charts/hw-python/$HW_CHART_VERSION" >/dev/null; then
+    echo "chart hw-python $HW_CHART_VERSION already in chartmuseum"
 else
-    dms_cli install hw-python 1.0.0 ricxapp
+    dms_cli onboard config-file-penm.json schema.json
 fi
-helm -n ricxapp list -q | grep -q hw-python || { echo "helm has no hw-python release in ricxapp" >&2; exit 1; }
+curl -sf "localhost:8090/api/charts/hw-python/$HW_CHART_VERSION" >/dev/null \
+    || { echo "chart hw-python $HW_CHART_VERSION not in chartmuseum after onboard" >&2; exit 1; }
+release_chart() { helm -n ricxapp list -o json | jq -r '.[] | select(.name == "hw-python") | .chart'; }
+current=$(release_chart)
+if [ "$current" = "hw-python-$HW_CHART_VERSION" ]; then
+    echo "hw-python $HW_CHART_VERSION already installed in ricxapp"
+else
+    if [ -n "$current" ]; then
+        # Our own earlier release (upstream image, chart 1.0.0): replaced, nothing else.
+        echo "replacing release hw-python ($current) with chart $HW_CHART_VERSION"
+        helm -n ricxapp uninstall hw-python --wait
+    fi
+    dms_cli install hw-python "$HW_CHART_VERSION" ricxapp
+fi
+[ "$(release_chart)" = "hw-python-$HW_CHART_VERSION" ] \
+    || { echo "helm has no hw-python $HW_CHART_VERSION release in ricxapp" >&2; exit 1; }
 ROOT
-    retry 300 10 bash -c "kubectl -n ricxapp get pods --no-headers | grep hw-python | grep -q ' Running '" \
-        || fail "hw-python pod not Running after 5 min:
+    # hw-python has no HTTP server (its health check is an RMR message), so the
+    # check is: the patched pod runs and its start-up raised nothing for 60 s.
+    local pod="" restarts
+    retry 300 10 hw_python_running \
+        || fail "no Running hw-python pod with image $HW_PYTHON_IMAGE after 5 min:
 $(kubectl -n ricxapp get pods 2>&1)"
-    retry 120 10 hw_python_healthy || fail "hw-python health URLs do not both return 200"
-    ok "hw-python running, /ric/v1/health/alive and /ready return 200"
+    pod=$(hw_python_pod)
+    sleep 60
+    restarts=$(kubectl -n ricxapp get pod "$pod" -o jsonpath='{.status.containerStatuses[0].restartCount}' 2>/dev/null || echo "?")
+    if kubectl -n ricxapp logs "$pod" 2>/dev/null | grep -q Traceback || [ "$restarts" != 0 ]; then
+        fail "hw-python ($pod) failed at start-up (restarts: $restarts):
+$(kubectl -n ricxapp logs "$pod" 2>&1 | grep -v 'RMR \[INFO\] sends' | tail -25)"
+    fi
+    ok "hw-python ($HW_PYTHON_IMAGE) running, no error at start-up for 60 s ($pod)"
 }
 
 appmgr_knows_kpm() {
