@@ -3,19 +3,27 @@
 # Starts and watches the sensor components inside one pod. Kubernetes restarts
 # the pod if this script exits, so any component dying ends the script.
 #
-# Every 30 seconds it also:
-#   - re-reads the PENM pod IPs and restarts capture when they change, so
-#     PENM's own traffic (backend, database, UI) stays out of the capture
-#   - deletes ring files older than the retention window
-#   - restarts Zeek and the flow shipper once a day, so conn.log does not grow
-#     without limit (Zeek does not rotate its logs when run like this)
+# Packet capture (dumpcap) and Zeek with its flow shipper run only while a
+# capture runs: pcap_server.py starts and stops them (Host Files/
+# capture_manager.py), on demand from PENM's Continuous Monitoring page, or all
+# the time with CAPTURE_MODE=continuous. It also enforces the limits, deletes
+# old captures and restarts Zeek once a day.
 #
-# Environment (set by deploy/k8s/30-penm/sensor.yaml):
+# Every 30 seconds this script re-reads the PENM pod IPs and rewrites the
+# capture filter file when they change; a running capture picks it up, so
+# PENM's own traffic (backend, database, UI) stays out of the capture.
+#
+# Environment (set by the sensor manifest):
+#   CAPTURE_MODE        "on-demand" (default) or "continuous"
+#   CAPTURE_DEFAULT_MINUTES  duration of a capture when none is given (10)
+#   CAPTURE_MAX_MINUTES longest allowed capture (1440 = 24 h)
+#   CAPTURE_MAX_BYTES   a capture stops at this size of files (2 GiB)
 #   CAPTURE_INTERFACE   interface for dumpcap and Zeek (default "any")
 #   EXCLUDE_DNS         headless Service that resolves to every PENM pod IP
 #   EXCLUDE_PORTS       ports never captured (cluster control plane, PENM)
-#   RETENTION_MINUTES   how long ring files are kept (default 1440 = 24 h)
-#   RING_SECONDS        length of one ring file (default 3600)
+#   RETENTION_MINUTES   how long finished captures are kept (default 1440 =
+#                       24 h; in continuous mode: how long files are kept)
+#   RING_SECONDS        length of one capture file (default 3600)
 #   ZEEK_RESTART_SECONDS  how often conn.log starts afresh (default 86400)
 #   ENABLE_PUBLISHER    "true" starts publisher.py for the Real Time page
 #   HUBBLE_ENABLED      "true" starts hubble_agent.py (pod identities from Hubble
@@ -39,16 +47,16 @@ ZEEK_DIR=/var/lib/penm-sensor/zeek
 CAPTURE_INTERFACE="${CAPTURE_INTERFACE:-any}"
 EXCLUDE_DNS="${EXCLUDE_DNS:-}"
 EXCLUDE_PORTS="${EXCLUDE_PORTS:-}"
-RETENTION_MINUTES="${RETENTION_MINUTES:-1440}"
-RING_SECONDS="${RING_SECONDS:-3600}"
-ZEEK_RESTART_SECONDS="${ZEEK_RESTART_SECONDS:-86400}"
+# Read by pcap_server.py / capture_manager.py.
+export CAPTURE_INTERFACE ZEEK_DIR
+export CAPTURE_FILTER_FILE=/var/lib/penm-sensor/capture-filter
 ENABLE_PUBLISHER="${ENABLE_PUBLISHER:-true}"
 HUBBLE_ENABLED="${HUBBLE_ENABLED:-false}"
 HUBBLE_SERVER="${HUBBLE_SERVER:-hubble-relay.kube-system.svc.cluster.local:80}"
 export HUBBLE_SERVER
 K8S_API_ENABLED="${K8S_API_ENABLED:-false}"
 
-mkdir -p "$PCAP_DIR" "$ZEEK_DIR"
+mkdir -p "$PCAP_DIR" "$ZEEK_DIR" "$(dirname "$CAPTURE_FILTER_FILE")"
 
 log() { echo "[sensor] $*"; }
 
@@ -77,28 +85,7 @@ build_filter() {
     echo "${joined//&/ and }"
 }
 
-DUMPCAP_PID="" ZEEK_PID="" AGENT_PID="" PCAP_SERVER_PID="" PUBLISHER_PID="" HUBBLE_PID="" K8S_API_PID=""
-
-start_dumpcap() {
-    # Ring files rotate by time so pcap_server can pick them by window. A new
-    # run starts a new numbering, so old runs' files are removed by age below.
-    dumpcap -i "$CAPTURE_INTERFACE" -b "duration:$RING_SECONDS" \
-        -w "$PCAP_DIR/continuous_capture.pcap" ${FILTER:+-f "$FILTER"} &
-    DUMPCAP_PID=$!
-}
-
-start_zeek() {
-    # A fresh conn.log each start: zeek_agent reads it from the beginning.
-    cd "$ZEEK_DIR" || exit 1
-    for f in *.log; do [ -e "$f" ] && mv -f "$f" "$f.previous"; done
-    zeek -C -i "$CAPTURE_INTERFACE" LogAscii::use_json=T "$SENSOR_DIR/tuning.zeek" \
-        ${FILTER:+-f "$FILTER"} &
-    ZEEK_PID=$!
-    python3 "$SENSOR_DIR/zeek_agent.py" &
-    AGENT_PID=$!
-    ZEEK_STARTED=$(date +%s)
-    cd "$SENSOR_DIR" || exit 1
-}
+PCAP_SERVER_PID="" PUBLISHER_PID="" HUBBLE_PID="" K8S_API_PID=""
 
 start_hubble() {
     [ "$HUBBLE_ENABLED" = "true" ] || return 0
@@ -127,19 +114,25 @@ alive() {
     done
 }
 
+# pcap_server.py stops dumpcap and Zeek itself when it gets TERM; a running
+# capture resumes when the pod starts again.
 shutdown() {
     log "stopping"
-    stop "$K8S_API_PID" "$HUBBLE_PID" "$PUBLISHER_PID" "$PCAP_SERVER_PID" "$AGENT_PID" "$ZEEK_PID" "$DUMPCAP_PID"
+    stop "$K8S_API_PID" "$HUBBLE_PID" "$PUBLISHER_PID" "$PCAP_SERVER_PID"
     exit 0
 }
 trap shutdown TERM INT
 
+write_filter() {
+    printf '%s\n' "$FILTER" > "$CAPTURE_FILTER_FILE.tmp"
+    mv -f "$CAPTURE_FILTER_FILE.tmp" "$CAPTURE_FILTER_FILE"
+}
+
 EXCLUDED=$(excluded_ips)
 FILTER=$(build_filter "$EXCLUDED")
-log "interface=$CAPTURE_INTERFACE filter: ${FILTER:-<none>}"
+write_filter
+log "interface=$CAPTURE_INTERFACE mode=${CAPTURE_MODE:-on-demand} filter: ${FILTER:-<none>}"
 
-start_dumpcap
-start_zeek
 start_hubble
 start_k8s_api
 PORT=5005 python3 "$SENSOR_DIR/pcap_server.py" &
@@ -153,9 +146,9 @@ while true; do
     sleep 30 &
     wait $!
 
-    if ! alive "$DUMPCAP_PID" "$ZEEK_PID" "$AGENT_PID" "$PCAP_SERVER_PID" ${PUBLISHER_PID:+"$PUBLISHER_PID"} ${HUBBLE_PID:+"$HUBBLE_PID"} ${K8S_API_PID:+"$K8S_API_PID"}; then
+    if ! alive "$PCAP_SERVER_PID" ${PUBLISHER_PID:+"$PUBLISHER_PID"} ${HUBBLE_PID:+"$HUBBLE_PID"} ${K8S_API_PID:+"$K8S_API_PID"}; then
         log "a component exited; stopping so Kubernetes restarts the pod"
-        stop "$K8S_API_PID" "$HUBBLE_PID" "$PUBLISHER_PID" "$PCAP_SERVER_PID" "$AGENT_PID" "$ZEEK_PID" "$DUMPCAP_PID"
+        stop "$K8S_API_PID" "$HUBBLE_PID" "$PUBLISHER_PID" "$PCAP_SERVER_PID"
         exit 1
     fi
 
@@ -163,15 +156,7 @@ while true; do
     if [ "$now_excluded" != "$EXCLUDED" ]; then
         EXCLUDED=$now_excluded
         FILTER=$(build_filter "$EXCLUDED")
-        log "PENM pod IPs changed; restarting capture with filter: ${FILTER:-<none>}"
-        stop "$AGENT_PID" "$ZEEK_PID" "$DUMPCAP_PID"
-        start_dumpcap
-        start_zeek
-    elif [ $(( $(date +%s) - ZEEK_STARTED )) -ge "$ZEEK_RESTART_SECONDS" ]; then
-        log "daily restart of Zeek and the flow shipper"
-        stop "$AGENT_PID" "$ZEEK_PID"
-        start_zeek
+        write_filter
+        log "PENM pod IPs changed; new capture filter: ${FILTER:-<none>}"
     fi
-
-    find "$PCAP_DIR" -name 'continuous*.pcap' -mmin +"$RETENTION_MINUTES" -delete
 done

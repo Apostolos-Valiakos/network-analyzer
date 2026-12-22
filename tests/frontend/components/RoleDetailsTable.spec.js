@@ -71,6 +71,22 @@ describe('RoleDetailsTable', () => {
     expect(without.find('v-select-stub').exists()).toBe(false)
   })
 
+  it('groups rows by the part of the network', () => {
+    const items = mount().vm.items
+    const plane = (ip) => mount().vm.planeLabel(items.find((i) => i.ip === ip).plane)
+    expect(plane('10.244.0.31')).toBe('Core network')
+    expect(plane('10.244.1.9')).toBe('Unidentified')
+    expect(plane('10.16.0.5')).toBe('Data network')
+  })
+
+  it('drops the namespace from pod names once filtered to one', async () => {
+    const wrapper = mount()
+    const amf = wrapper.vm.items.find((i) => i.ip === '10.244.0.31')
+    expect(wrapper.vm.podText(amf)).toBe('team-5g/open5gs-amf-abc')
+    await wrapper.setData({ namespace: 'team-5g' })
+    expect(wrapper.vm.podText(amf)).toBe('open5gs-amf-abc')
+  })
+
   it('formats confidence', () => {
     const vm = mount().vm
     expect(vm.formatConfidence(0.9)).toBe('0.90')

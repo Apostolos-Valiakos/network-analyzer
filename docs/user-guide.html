@@ -14,8 +14,8 @@
   <a href="#analyze">2. Analyze a capture</a>
   <a href="#history">3. History</a>
   <a href="#clustering">4. Clustering and roles</a>
-  <a href="#realtime">5. Real Time capture</a>
-  <a href="#monitoring">6. Continuous Monitoring</a>
+  <a href="#realtime">5. Live capture</a>
+  <a href="#monitoring">6. Monitoring</a>
   <a class="sub" href="#mon-data">Statistics and downloads</a>
   <a class="sub" href="#mon-live">Live analysis</a>
   <a class="sub" href="#mon-scan">Nmap scans</a>
@@ -32,18 +32,19 @@
 </header>
 
 <h2 id="start">1. Getting started</h2>
-<p>PENM (Privacy Enhanced Network Monitor) analyses 5G/6G network traffic. It identifies what each IP address is (gNB, AMF, UPF, UE, O-RAN components…), extracts UE identities, groups devices by behaviour, measures privacy risk, and monitors a live network through a capture sensor.</p>
+<p>PENM (Privacy Enhanced Network Profiler) analyses 5G/6G network traffic. It identifies what each IP address is (gNB, AMF, UPF, UE, O-RAN components…), extracts UE identities, groups devices by behaviour, measures privacy risk, and monitors a live network through a capture sensor.</p>
 <ol class="steps">
   <li>Open the address your administrator gave you (<code>http://&lt;server&gt;</code>) and log in. Accounts are created by an administrator; there is no self-registration.</li>
-  <li>The header links to every page: <em>Home</em>, <em>Analyze</em>, <em>History</em>, <em>Real Time</em>, <em>Monitoring</em>, <em>About</em>, <em>Contact</em>, <em>API Docs</em>, and <em>Users</em> for admins. The sun/moon button switches light and dark theme.</li>
-  <li>A login lasts 8 hours. After that, or after <em>Logout</em>, you are sent back to the login page.</li>
+  <li>The header links to the working pages: <em>Overview</em>, <em>Analyze</em>, <em>History</em>, <em>Live capture</em> and <em>Monitoring</em>. <em>Help</em> holds <em>About</em>, <em>Contact</em> and <em>API docs</em>; admins also get <em>Users</em>. The sun/moon button switches light and dark theme.</li>
+  <li><em>Overview</em>, the first page after logging in, shows three status tiles (is the sensor capturing, how recent the live roles are, and whether jamming is reported) and your five latest analyses with their security findings. Select a tile to go to Monitoring.</li>
+  <li>A login lasts 8 hours. After that, or after <em>Log out</em>, you are sent back to the login page.</li>
 </ol>
 <table>
   <tr><th>I want to…</th><th>Go to</th></tr>
   <tr><td>Analyse a capture file I have</td><td><a href="#analyze">Analyze</a></td></tr>
   <tr><td>See which device has which role, or group devices by behaviour</td><td><a href="#clustering">Clustering</a> (from History or after a capture)</td></tr>
   <tr><td>Find, re-run, download or delete earlier work</td><td><a href="#history">History</a></td></tr>
-  <tr><td>Capture traffic now and analyse it</td><td><a href="#realtime">Real Time</a></td></tr>
+  <tr><td>Capture traffic now and analyse it</td><td><a href="#realtime">Live capture</a></td></tr>
   <tr><td>Watch the live network, download its traffic, scan devices</td><td><a href="#monitoring">Monitoring</a></td></tr>
   <tr><td>Use PENM from scripts</td><td>The <a href="api-guide.html">API Guide</a></td></tr>
 </table>
@@ -54,18 +55,18 @@
   <li>PENM stores the file, counts packets and conversations, assigns a role to every IP address, extracts UE identities (IMSI, 5G-TMSI, PDU session, UE address) and builds privacy records. A large capture (hundreds of thousands of packets) takes about 20 seconds.</li>
   <li>The page shows everything found, in sections:
     <ul>
-      <li><strong>Summary</strong>: packets, size, duration, start time, number of IP addresses, how many have a role, subscribers, and the most common protocols.</li>
-      <li><strong>Roles &amp; traffic per IP</strong>: role, confidence and the pod behind it (on a Kubernetes testbed). Open a row for the reasoning, the protocol stacks the IP sent and, after a scan, its open ports. Filter by role (and by namespace).</li>
-      <li><strong>Conversations</strong>: the graph of who talked to whom.</li>
-      <li><strong>5G signalling</strong>: what the control plane said. Tabs for the procedures (UE registration, authentication, security mode, PDU session, NG and E2 Setup, PFCP) with their result, the message counts per protocol (NGAP, NAS-5GS, E2AP, PFCP, GTPv2, SBI), the same per pair of IPs, the SBI requests (paths with identifiers replaced, e.g. <code>{supi}</code>), the failures with their cause, and a timeline per UE. A result of <em>unknown</em> means the answer was in ciphered NAS. Up to 50 UEs (200 messages each), 50 failures and 50 procedures are listed; the counts include all. IMSIs are masked until <em>Show identifiers</em>.</li>
+      <li><strong>Summary</strong>: packets, size, duration, start time, number of IP addresses, how many have a role, subscribers, and the most common protocols. Below it, a row of counts (roles, findings by severity, signalling messages, application flows, subscribers, clusters) stays at the top while you scroll; select one to jump to its section.</li>
+      <li><strong>Roles &amp; traffic per IP</strong>: role, confidence (with a bar) and the pod behind it (on a Kubernetes testbed), grouped into core network, radio access, RIC, UEs, data network, supporting services and unidentified. Open a row for the reasoning, the protocol stacks the IP sent and, after a scan, its open ports. Filter by role (and by namespace; the pod names then drop the namespace).</li>
       <li><strong>Security findings</strong>: weaknesses seen in the signalling, most severe first. <em>High</em>: NAS integrity switched off (5G-IA0), an IMSI sent in clear (null-scheme SUCI), SBI requests from an IP that is not a core network function. <em>Medium</em>: NAS ciphering switched off (5G-EA0), an Identity Response revealing the IMSI, IMEI or IMEISV, subscriber identifiers in SBI paths, SBI refused (401/403), 3 or more authentication failures for one UE, SBI without TLS. <em>Low</em>: NG/E2 Setup failures, 10 or more NGAP Error Indications. Open a finding for its explanation, times and example messages. IMSIs are masked until <em>Show identifiers</em>.</li>
+      <li><strong>5G signalling</strong>: what the control plane said. Tabs for the procedures (UE registration, authentication, security mode, PDU session, NG and E2 Setup, PFCP) with their result, the message counts per protocol (NGAP, NAS-5GS, E2AP, PFCP, GTPv2, SBI), the same per pair of IPs, the SBI requests (paths with identifiers replaced, e.g. <code>{supi}</code>), the failures with their cause, and a timeline per UE. A result of <em>unknown</em> means the answer was in ciphered NAS. Up to 50 UEs (200 messages each), 50 failures and 50 procedures are listed; the counts include all. IMSIs are masked until <em>Show identifiers</em>.</li>
+      <li><strong>Conversations</strong>: the graph of who talked to whom.</li>
       <li><strong>Applications</strong>: what the traffic is (Spotify, Microsoft 365, DNS, NGAP…), found from server names, DNS answers, protocols and ports, in 12 categories. Tabs for categories, applications (and how each was recognised), IPs and the largest flows. Traffic of UEs (subscribers) is shown only by category, never by site. Encrypted sessions that started before the capture often stay <em>Unknown (TLS)</em>: their server name was never seen.</li>
       <li><strong>Subscribers &amp; privacy</strong>: one row per subscriber (IMSI/SUPI, 5G-TMSI, PDU sessions, UE address). Identifiers are masked; <em>Show identifiers</em> reveals them. Below it, the <a href="#privacy">privacy panel</a>.</li>
       <li><strong>Behaviour clusters</strong>: IPs grouped by how they behave, with the suggested number of clusters. Each run is also saved in <a href="#history">History</a>.</li>
     </ul>
     The protocol stacks and clusters load after the rest; each section shows its own progress, and its own error with <em>Retry</em> if it fails.</li>
   <li><em>Profile &amp; Scan</em> opens a dialog: choose the Nmap profile and which roles to scan (every role except Unidentified is ticked; untick UE and External/DN unless you may probe them), then <em>Start scan</em>. The sensor scans those IPs (a deep scan of a few hosts takes a minute or two); the roles table then shows open ports and CVEs per IP. Only one scan runs at a time.</li>
-  <li><em>Roles (JSON/CSV)</em> download the role summary; after a scan, <em>Roles + scan (JSON/CSV)</em> download the unified result (CSV: one row per IP). <em>Clear cached results</em> forgets the last result kept in your browser.</li>
+  <li><em>Export roles</em> downloads the role summary as CSV or JSON; after a scan it also offers the unified roles-and-scan result (CSV: one row per IP). <em>Clear cached results</em> forgets the last result kept in your browser.</li>
 </ol>
 <p>The same role table is in <a href="#history">History</a> (<em>View Results</em>), and the file can be opened on the <a href="#clustering">Clustering</a> page (<em>Open in Clustering</em>).</p>
 <div class="note"><p>If part of the analysis failed while the rest worked (for example the UE extraction), a yellow box lists what is missing. The rest of the result is still valid.</p></div>
@@ -83,13 +84,13 @@
 <table>
   <tr><th>Tab</th><th>Actions</th></tr>
   <tr><td><em>Uploaded PCAPs</em></td><td><em>View Results</em> (roles with confidence, packet and node counts, and any warnings), <em>Re-run Analysis</em> (analyse again with the current version), <em>Open in Clustering</em>, <em>Download PCAP</em>, <em>Delete</em></td></tr>
-  <tr><td><em>Generated PCAPs</em></td><td>Captures made on the Real Time page or by a server-side capture: <em>Open in Clustering</em>, <em>Download PCAP</em>, <em>Delete</em></td></tr>
+  <tr><td><em>Generated PCAPs</em></td><td>Captures made on the Live capture page or by a server-side capture: <em>Open in Clustering</em>, <em>Download PCAP</em>, <em>Delete</em></td></tr>
   <tr><td><em>Cluster Results</em></td><td><em>View Results</em> (best k, modularity, clusters), <em>Re-cluster</em>, <em>Delete</em></td></tr>
 </table>
 <p>The status shows <code>COMPLETED</code>, <code>PROCESSING</code> or <code>ERROR</code>. A re-analysis that fails marks the file <code>ERROR</code> and keeps the previous result. <em>Delete</em> removes the file from the server and cannot be undone.</p>
 
 <h2 id="clustering">4. Clustering and roles</h2>
-<p>Opened from History, from Real Time (<em>Analyze</em>), or with <code>/clustering?id=&lt;file&gt;</code>. Three steps:</p>
+<p>Opened from History, from Live capture (<em>Analyze</em>), or with <code>/clustering?id=&lt;file&gt;</code>. The <em>History</em> link at the top leads back. Three steps:</p>
 <ol class="steps">
   <li><strong>Clustering.</strong> PENM suggests a number of clusters from the traffic graph's modularity, and draws the devices coloured by cluster. Change <em>Number of Clusters</em> to recompute. Clusters with very few members are flagged as anomalous. <em>Select Cluster(s) to analyze</em> picks the devices for the next step.</li>
   <li><strong>Profiling.</strong> <em>Start Rule Based Analysis</em> assigns each selected IP a role, with a confidence and the evidence behind it (see <a href="#roles">section 8</a>).</li>
@@ -97,30 +98,37 @@
 </ol>
 <p>The page also shows the download link and API address of the capture. Each clustering result is saved in History; if it could not be saved, a yellow box says so.</p>
 
-<h2 id="realtime">5. Real Time capture</h2>
+<h2 id="realtime">5. Live capture</h2>
 <p>Captures live packets from the sensor's packet stream in your browser, saves them as a pcap, and analyses it.</p>
 <ol class="steps">
-  <li>Check the <em>WebSocket URL</em> (pre-filled with the sensor's address) and press <em>Connect</em>. The status turns green.</li>
+  <li>Press <em>Connect</em>. The line above it says whether you are connected to the sensor's live feed. The feed's address is under <em>Connection settings</em>; it is set when the application is built and rarely needs changing.</li>
   <li><em>Get Interfaces</em> lists the sensor's interfaces; choose one in <em>Select Interface</em>. Stop the capture before switching interfaces.</li>
   <li><em>Start</em> begins capturing. The metrics show packets and size, the packet log the latest packets, and the graph preview the devices seen so far.</li>
-  <li><em>Generate PCAP</em> (at the top, while capturing) saves what has been captured so far and keeps capturing; a <em>Download PCAP</em> link appears.</li>
+  <li><em>Save snapshot</em> (top right, while capturing) saves what has been captured so far and keeps capturing; a <em>Download the snapshot</em> link appears next to it.</li>
   <li><em>Visualize</em> builds the network graph from the capture. <em>Analyze</em> stops the capture, saves it and opens it in Clustering.</li>
   <li><em>Stop</em> stops capturing; <em>Clear</em> resets the counters and graph.</li>
 </ol>
 <div class="note"><p>Your browser connects to the sensor directly, so its port 5002 must be reachable from your computer. Only the address the application was built for is allowed; ask your administrator if the sensor moved.</p></div>
 
-<h2 id="monitoring">6. Continuous Monitoring</h2>
-<p>A dashboard of the network the sensor watches, from flow records (Zeek) stored by the backend.</p>
-<h3 id="mon-data">Statistics and downloads</h3>
+<h2 id="monitoring">6. Monitoring</h2>
+<p>A dashboard of the network the sensor watches, from flow records (Zeek) stored by the backend. It opens with three status tiles: whether the sensor is capturing, how recent the live roles are, and whether jamming is reported. Select a tile to jump to its panel. Below them come the capture panel, jamming alerts, live analysis, the traffic in the selected time range, Nmap scans and downloads.</p>
+<h3 id="mon-capture">Packet capture</h3>
+<p>The sensor usually records traffic only on request, because full captures grow very large. The <em>Packet Capture</em> panel shows whether a capture is running (<em>capturing</em>, <em>idle</em>, or <em>continuous</em> when the sensor is set to record all the time). Statistics, flow logs and live analysis below only get new data while a capture runs.</p>
+<ol class="steps">
+  <li>Admins: enter a <em>Name</em> (optional) and a <em>Duration</em> in minutes, then <em>Start capture</em>. The panel shows the time it ends and its size; it stops by itself at the end time or at the size limit (shown next to the button), or with <em>Stop</em>. Only one capture runs at a time.</li>
+  <li>Every user: the list shows the stored captures with their size and why they ended. <em>Download</em> saves one as a <code>.pcap</code>; <em>Analyze</em> opens it on the Analyze page, where the server copies it from the sensor and runs the full analysis (stored in History). Large captures take several minutes.</li>
+</ol>
+<p>Finished captures are deleted by the sensor after a while (usually 24 hours; the panel says how long), so download or analyse what you want to keep.</p>
+<h3 id="mon-data">Traffic and downloads</h3>
 <ul>
-  <li><strong>Timeframe:</strong> set <em>Start Time</em> and <em>End Time</em> and press <em>Apply</em>, or turn on <em>Live Mode</em> to add new flows as they arrive.</li>
-  <li><strong>Cards and charts:</strong> total packets and flow records; traffic trend over time, protocol distribution, top talkers, connection states and the conversation topology (refreshed every minute).</li>
-  <li><strong>Network Flow Logs:</strong> every flow in the timeframe; <em>Search IP or Protocol</em> filters it.</li>
-  <li><strong>Pcap downloads:</strong> <em>Headers Only</em> downloads the timeframe's traffic with headers only (no payloads); <em>Full Payload</em> downloads the sensor's most recent capture file with payloads. Capture history is limited (usually 6–24 hours).</li>
-  <li><strong>Export:</strong> <em>CSV</em> or <em>JSON</em> exports the timeframe's flows; <em>Limit</em> caps the number of rows (blank = all).</li>
+  <li><strong>Time range:</strong> <em>Live</em> (the default) shows the last hour and adds new flows as they arrive. <em>15 min</em>, <em>1 h</em>, <em>6 h</em> and <em>24 h</em> load that window, ending now, straight away; choose one again to bring it up to date. <em>Custom</em> shows <em>From</em> and <em>To</em> fields; set them and press <em>Show</em>. The jamming alerts follow the same range.</li>
+  <li><strong>When there are no flows</strong>, the panel says so and why: the sensor isn't capturing (with a link to the capture panel), it has only just started, or it isn't answering.</li>
+  <li><strong>Totals and charts:</strong> bytes, packets and flow records; traffic trend over time, protocol distribution, top talkers, connection states and the conversation topology (refreshed every minute).</li>
+  <li><strong>Network Flow Logs:</strong> every flow in the range; <em>Search IP or Protocol</em> filters it.</li>
+  <li><strong>Downloads</strong> (at the end of the page): under <em>Flows</em>, <em>CSV</em> or <em>JSON</em> exports the range's flows, and <em>At most</em> caps the number of rows (blank = all). Under <em>Packets</em>, <em>Headers only (pcap)</em> downloads the range's traffic without payloads, and <em>Latest slice, full payload</em> downloads the sensor's most recent capture file with payloads, whatever the range. Both only have traffic from times when a capture ran.</li>
 </ul>
 <h3 id="mon-live">Live analysis</h3>
-<p>Every minute (by default) the server takes a snapshot of the sensor's latest traffic and assigns roles to every device in it. <em>Run Analysis on Latest Slice</em> analyses the newest snapshot and shows the <em>Identified Roles</em>. Devices that match no known role are reported to the XTRUST-6G alert feed. If it says no snapshot is available yet, wait a few minutes or ask your administrator to check the sensor.</p>
+<p>While a capture runs, every minute (by default) the server takes a snapshot of the sensor's latest traffic and assigns roles to every device in it. <em>Run Analysis on Latest Slice</em> analyses the newest snapshot and shows the <em>Identified Roles</em>. Devices that match no known role are reported to the XTRUST-6G alert feed. If it says no snapshot is available yet, wait a few minutes or ask your administrator to check the sensor.</p>
 <h3 id="mon-scan">Nmap scans</h3>
 <p>Scans devices from the sensor, to see their open ports and services:</p>
 <ol class="steps">
@@ -155,7 +163,7 @@
   <tr><td>A yellow box: "Completed with problems"</td><td>Part of the analysis failed; the listed parts are missing, the rest is valid. Try <em>Re-run Analysis</em> later, or tell your administrator.</td></tr>
   <tr><td>Upload rejected</td><td>Only <code>.pcap</code> file names are accepted, at most 5 uploads per minute.</td></tr>
   <tr><td>Monitoring empty, or "Sensor is unreachable"</td><td>The sensor is not running or not reachable; tell your administrator.</td></tr>
-  <tr><td>Real Time cannot connect</td><td>The sensor's port 5002 is not reachable from your computer, or the address changed.</td></tr>
+  <tr><td>Live capture cannot connect</td><td>The sensor's port 5002 is not reachable from your computer, or the address changed.</td></tr>
   <tr><td>A page keeps showing "Loading"</td><td>Reload with Ctrl+F5.</td></tr>
 </table>
 

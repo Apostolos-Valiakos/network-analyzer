@@ -1,0 +1,38 @@
+tags:
+  - Capture
+summary: List Captures
+description: >
+  The sensor's captures, newest first: running and finished ones. Finished
+  captures are deleted RETENTION_MINUTES (default 24 h) after they ended.
+produces:
+  - application/json
+security:
+  - Bearer: []
+responses:
+  200:
+    description: The captures.
+    schema:
+      type: object
+      properties:
+        captures:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: string, example: "20261216-101500"}
+              name: {type: string, example: "gNB attach test"}
+              mode: {type: string, enum: [on-demand, continuous]}
+              status: {type: string, enum: [running, finished, failed]}
+              stop_reason: {type: string, example: "duration reached", description: "stopped by user, duration reached, size limit reached, ended while the sensor was down, capture mode changed to ..., or dumpcap's error"}
+              started: {type: number, description: Unix epoch seconds}
+              ends_at: {type: number, description: Planned end, Unix epoch seconds (null in continuous mode)}
+              stopped_at: {type: number, description: Unix epoch seconds, or null while running}
+              max_bytes: {type: integer}
+              size_bytes: {type: integer}
+              files: {type: integer}
+  401:
+    description: Missing or invalid login token.
+  503:
+    description: Sensor is unreachable.
+  504:
+    description: Sensor request timed out.

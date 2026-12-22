@@ -68,6 +68,17 @@ if sudo test -f /etc/kubernetes/manifests/kube-apiserver.yaml; then
     [ "$existing" = "$K8S_VERSION" ] || die "a cluster from an earlier attempt runs Kubernetes ${existing:-unknown}, not ${K8S_VERSION}.
 $RESET_HELP"
 fi
+# Ubuntu's own Docker/containerd packages conflict with Docker's docker-ce and
+# containerd.io. This script does not remove them: it stops and says how.
+conflicting=()
+for pkg in docker.io docker-doc docker-compose podman-docker containerd runc; do
+    if dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed'; then
+        conflicting+=("$pkg")
+    fi
+done
+[ ${#conflicting[@]} = 0 ] || die "these installed packages conflict with Docker's docker-ce and containerd.io: ${conflicting[*]}.
+Remove them yourself (containers and images of that Docker installation become unusable), then run this again:
+    sudo apt-get remove ${conflicting[*]}"
 others=$(sudo find /etc/cni/net.d -maxdepth 1 -type f \( -name '*.conf' -o -name '*.conflist' \) \
          ! -name '*cilium*' 2>/dev/null || true)
 [ -z "$others" ] || die "network plugin configuration from an earlier attempt (not Cilium): ${others//$'\n'/, }.
@@ -98,10 +109,6 @@ if [ ! -f /etc/apt/keyrings/docker.asc ]; then
 fi
 echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${CODENAME} stable" \
     | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
-# Ubuntu's own packages would conflict with Docker's.
-for pkg in docker.io docker-doc docker-compose podman-docker containerd runc; do
-    if dpkg -s "$pkg" >/dev/null 2>&1; then sudo apt-get remove -y "$pkg"; fi
-done
 sudo apt-get update
 sudo apt-mark unhold docker-ce docker-ce-cli containerd.io docker-buildx-plugin >/dev/null 2>&1 || true
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades \

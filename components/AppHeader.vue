@@ -12,44 +12,55 @@
       <div class="pa-4 d-flex align-center">
         <v-img
           src="/6g_logo.png"
-          alt="Logo"
+          alt=""
           contain
           max-width="32"
           class="mr-2"
         />
-        <span class="text-subtitle-1 font-weight-bold white--text"
-          >Privacy Enhanced Network Profiler</span
-        >
+        <span class="text-subtitle-1 font-weight-bold white--text" :title="fullName">PENM</span>
       </div>
       <v-divider style="border-color: rgba(255, 255, 255, 0.1)" />
 
       <v-list nav dense class="mt-2">
         <v-list-item
           v-for="item in visibleNavItems"
-          :key="item.href || item.to"
-          v-bind="item.href
-            ? { href: item.href, target: '_blank', rel: 'noopener noreferrer' }
-            : { to: item.to, exact: true }"
+          :key="item.to"
+          :to="item.to"
+          exact
           active-class="drawer-active"
           class="mb-1 rounded-lg"
         >
           <v-list-item-icon>
             <v-icon
               small
-              :color="!item.href && isActive(item.to) ? '#38bdf8' : 'rgba(255,255,255,0.6)'"
+              :color="isActive(item.to) ? '#38bdf8' : 'rgba(255,255,255,0.6)'"
             >
               {{ item.icon }}
             </v-icon>
           </v-list-item-icon>
           <v-list-item-content>
             <v-list-item-title
-              :class="
-                !item.href && isActive(item.to)
-                  ? 'white--text font-weight-bold'
-                  : 'grey--text text--lighten-1'
-              "
+              :class="isActive(item.to) ? 'white--text font-weight-bold' : 'grey--text text--lighten-1'"
               style="font-size: 0.875rem"
             >
+              {{ item.label }}
+            </v-list-item-title>
+          </v-list-item-content>
+        </v-list-item>
+
+        <v-subheader class="mt-2">Help</v-subheader>
+        <v-list-item
+          v-for="item in helpItems"
+          :key="item.label"
+          v-bind="linkProps(item)"
+          active-class="drawer-active"
+          class="mb-1 rounded-lg"
+        >
+          <v-list-item-icon>
+            <v-icon small color="rgba(255,255,255,0.6)">{{ item.icon }}</v-icon>
+          </v-list-item-icon>
+          <v-list-item-content>
+            <v-list-item-title class="grey--text text--lighten-1" style="font-size: 0.875rem">
               {{ item.label }}
             </v-list-item-title>
           </v-list-item-content>
@@ -71,12 +82,12 @@
             >
           </div>
           <div class="d-flex align-center">
-            <v-btn icon x-small @click="toggleTheme" class="mr-1">
+            <v-btn icon x-small :aria-label="themeLabel" :title="themeLabel" @click="toggleTheme" class="mr-1">
               <v-icon small color="rgba(255,255,255,0.5)">{{
                 isDark ? "mdi-weather-sunny" : "mdi-weather-night"
               }}</v-icon>
             </v-btn>
-            <v-btn icon x-small @click="logout">
+            <v-btn icon x-small aria-label="Log out" title="Log out" @click="logout">
               <v-icon small color="rgba(255,255,255,0.5)">mdi-logout</v-icon>
             </v-btn>
           </div>
@@ -96,60 +107,83 @@
       "
     >
       <!-- Mobile hamburger -->
-      <v-btn icon dark class="d-flex d-md-none mr-1" @click="drawer = !drawer">
+      <v-btn
+        icon
+        dark
+        class="d-flex d-md-none mr-1"
+        aria-label="Open the menu"
+        @click="drawer = !drawer"
+      >
         <v-icon>mdi-menu</v-icon>
       </v-btn>
 
-      <!-- Logo -->
-      <router-link to="/" class="d-flex align-center text-decoration-none mr-4">
+      <!-- Product name; the full name on hover and in About -->
+      <router-link
+        to="/"
+        class="d-flex align-center text-decoration-none mr-4"
+        :title="fullName"
+      >
         <v-img
           src="/6g_logo.png"
-          alt="Logo"
+          alt=""
           contain
           max-width="32"
           class="mr-2"
         />
-        <span
-          class="text-subtitle-2 font-weight-bold white--text d-none d-sm-inline"
-        >
-          Privacy Enhanced Network Profiler
-        </span>
+        <span class="text-subtitle-1 font-weight-bold white--text">PENM</span>
       </router-link>
 
-      <!-- Desktop nav -->
-      <div class="d-none d-md-flex align-center" style="gap: 2px">
-        <template v-for="item in visibleNavItems">
-          <!-- Section divider before "Info" group -->
-          <v-divider
-            v-if="item.dividerBefore"
-            :key="'div-' + (item.to || item.label)"
-            vertical
-            style="
-              border-color: rgba(255, 255, 255, 0.12);
-              height: 24px;
-              align-self: center;
-              margin: 0 6px;
-            "
-          />
-
-          <v-btn
-            :key="item.href || item.to"
-            text
-            dark
-            v-bind="item.href
-              ? { href: item.href, target: '_blank', rel: 'noopener noreferrer' }
-              : { to: item.to, exact: true }"
-            small
-            class="nav-btn"
-            :class="{ 'nav-btn--active': !item.href && isActive(item.to) }"
-          >
-            <v-icon left x-small>{{ item.icon }}</v-icon>
-            {{ item.label }}
-          </v-btn>
-        </template>
-      </div>
+      <!-- Desktop nav: the working pages, in the order people use them -->
+      <nav class="d-none d-md-flex align-center" style="gap: 2px" aria-label="Pages">
+        <v-btn
+          v-for="item in mainItems"
+          :key="item.to"
+          text
+          dark
+          small
+          :to="item.to"
+          exact
+          class="nav-btn"
+          :class="{ 'nav-btn--active': isActive(item.to) }"
+        >
+          <v-icon left x-small>{{ item.icon }}</v-icon>
+          {{ item.label }}
+        </v-btn>
+      </nav>
 
       <v-spacer />
+
+      <div class="d-none d-md-flex align-center mr-2" style="gap: 2px">
+        <v-menu offset-y left>
+          <template v-slot:activator="{ on, attrs }">
+            <v-btn text dark small class="nav-btn" v-bind="attrs" v-on="on">
+              <v-icon left x-small>mdi-help-circle-outline</v-icon>
+              Help
+              <v-icon right x-small>mdi-menu-down</v-icon>
+            </v-btn>
+          </template>
+          <v-list dense>
+            <v-list-item v-for="item in helpItems" :key="item.label" v-bind="linkProps(item)">
+              <v-list-item-icon class="mr-3">
+                <v-icon small>{{ item.icon }}</v-icon>
+              </v-list-item-icon>
+              <v-list-item-title>{{ item.label }}</v-list-item-title>
+            </v-list-item>
+          </v-list>
+        </v-menu>
+        <v-btn
+          v-if="isAdmin"
+          text
+          dark
+          small
+          to="/admin/users"
+          class="nav-btn"
+          :class="{ 'nav-btn--active': isActive('/admin/users') }"
+        >
+          <v-icon left x-small>mdi-shield-account-outline</v-icon>
+          Users
+        </v-btn>
+      </div>
 
       <!-- User section -->
       <div class="d-flex align-center" style="gap: 8px">
@@ -168,9 +202,9 @@
             x-small
             color="amber darken-1"
             class="ml-2"
-            style="font-weight: 700; letter-spacing: 0.4px"
+            style="font-weight: 700"
           >
-            ADMIN
+            admin
           </v-chip>
         </div>
 
@@ -179,9 +213,10 @@
           icon
           small
           dark
-          @click="toggleTheme"
-          :title="isDark ? 'Switch to light mode' : 'Switch to dark mode'"
+          :aria-label="themeLabel"
+          :title="themeLabel"
           style="margin-right: 4px"
+          @click="toggleTheme"
         >
           <v-icon small>{{
             isDark ? "mdi-weather-sunny" : "mdi-weather-night"
@@ -192,15 +227,11 @@
           small
           outlined
           dark
+          style="border-color: rgba(255, 255, 255, 0.2); font-size: 0.75rem"
           @click="logout"
-          style="
-            border-color: rgba(255, 255, 255, 0.2);
-            font-size: 0.75rem;
-            letter-spacing: 0.3px;
-          "
         >
           <v-icon left x-small>mdi-logout</v-icon>
-          Logout
+          Log out
         </v-btn>
       </div>
     </v-app-bar>
@@ -208,39 +239,24 @@
 </template>
 
 <script>
+const FULL_NAME = "Privacy Enhanced Network Profiler";
+
 export default {
   data() {
     return {
       drawer: false,
-      navItems: [
-        { to: "/", icon: "mdi-home-outline", label: "Home", exact: true },
+      fullName: FULL_NAME,
+      mainItems: [
+        { to: "/", icon: "mdi-view-dashboard-outline", label: "Overview" },
         { to: "/analyze", icon: "mdi-file-upload-outline", label: "Analyze" },
         { to: "/history", icon: "mdi-history", label: "History" },
-        { to: "/realTime", icon: "mdi-access-point", label: "Real Time" },
-        {
-          to: "/continuous_monitoring",
-          icon: "mdi-monitor-dashboard",
-          label: "Monitoring",
-        },
-        {
-          to: "/about",
-          icon: "mdi-information-outline",
-          label: "About",
-          dividerBefore: true,
-        },
+        { to: "/realTime", icon: "mdi-access-point", label: "Live capture" },
+        { to: "/continuous_monitoring", icon: "mdi-monitor-dashboard", label: "Monitoring" },
+      ],
+      helpItems: [
+        { to: "/about", icon: "mdi-information-outline", label: "About" },
         { to: "/contact", icon: "mdi-email-outline", label: "Contact" },
-        {
-          href: this.$api.url("/apidocs"),
-          icon: "mdi-book-open-variant",
-          label: "API Docs",
-        },
-        {
-          to: "/admin/users",
-          icon: "mdi-shield-account-outline",
-          label: "Users",
-          adminOnly: true,
-          dividerBefore: true,
-        },
+        { href: this.$api.url("/apidocs"), icon: "mdi-book-open-variant", label: "API docs" },
       ],
     };
   },
@@ -259,11 +275,19 @@ export default {
     isAdmin() {
       return this.$store.state.auth.isAdmin;
     },
+    // The working pages, plus Users for admins (the drawer lists these).
     visibleNavItems() {
-      return this.navItems.filter((item) => !item.adminOnly || this.isAdmin);
+      const items = [...this.mainItems];
+      if (this.isAdmin) {
+        items.push({ to: "/admin/users", icon: "mdi-shield-account-outline", label: "Users", adminOnly: true });
+      }
+      return items;
     },
     isDark() {
       return this.$vuetify.theme.dark;
+    },
+    themeLabel() {
+      return this.isDark ? "Switch to light mode" : "Switch to dark mode";
     },
   },
 
@@ -271,6 +295,11 @@ export default {
     isActive(path) {
       if (path === "/") return this.$route.path === "/";
       return this.$route.path.startsWith(path);
+    },
+    linkProps(item) {
+      return item.href
+        ? { href: item.href, target: "_blank", rel: "noopener noreferrer" }
+        : { to: item.to, exact: true };
     },
     toggleTheme() {
       this.$vuetify.theme.dark = !this.$vuetify.theme.dark;
@@ -296,7 +325,7 @@ export default {
   letter-spacing: 0.3px;
   font-weight: 500;
   font-size: 0.8125rem;
-  color: rgba(255, 255, 255, 0.6) !important;
+  color: rgba(255, 255, 255, 0.7) !important;
   border-radius: 6px;
   transition: color 0.15s, background 0.15s;
 }

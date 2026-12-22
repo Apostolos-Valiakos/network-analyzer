@@ -1,10 +1,11 @@
 <template>
   <v-container class="page-container">
+    <PageHeader
+      title="Clustering"
+      description="Group the capture's IPs by traffic behaviour, then profile the IPs of a cluster."
+      :crumbs="[{ text: 'History', to: '/history' }, { text: filename || 'Capture' }]"
+    />
     <v-card class="rounded-xl pa-6 mb-6" style="border: 1px solid var(--border)">
-      <h2 class="text-h5 font-weight-bold mb-4 primary--text">
-        <v-icon color="primary" class="mr-2">mdi-chart-scatter-plot</v-icon>
-        Network Analysis
-      </h2>
       <p class="text-subtitle-1 mb-2 text-fade">
         Reference name: <span class="primary--text font-weight-bold">{{ filename }}</span>
       </p>
@@ -99,11 +100,16 @@
 import StepClustering from "@/components/stepper/StepClustering.vue";
 import StepProfiling from "@/components/stepper/StepProfiling.vue";
 import StepResults from "@/components/stepper/StepResults.vue";
+import PageHeader from "@/components/PageHeader.vue";
 import WarningsAlert from "@/components/WarningsAlert.vue";
 import { saveResponse } from "@/utils/download";
 
 export default {
+  head() {
+    return { title: "Clustering" };
+  },
   components: {
+    PageHeader,
     StepClustering,
     StepProfiling,
     StepResults,

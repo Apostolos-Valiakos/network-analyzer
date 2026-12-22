@@ -145,7 +145,7 @@
     </v-card>
     <v-card class="pa-6 mt-8 rounded-xl connection-card">
       <h4 class="text-subtitle-1 font-weight-bold mb-4 primary--text">
-        <v-icon color="deep-purple-accent-4" class="mr-2">
+        <v-icon color="deep-purple accent-4" class="mr-2">
           mdi-chart-line
         </v-icon>
         Cluster Modularity Analysis

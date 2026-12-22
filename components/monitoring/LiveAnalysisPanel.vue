@@ -1,7 +1,7 @@
 <template>
   <v-card class="elevation-4 rounded-xl pa-6 mb-8 connection-card">
     <h3 class="text-h5 font-weight-bold mb-4 primary--text">
-      <v-icon color="primary" class="mr-2" size="large">mdi-brain</v-icon>
+      <v-icon color="primary" class="mr-2" large>mdi-brain</v-icon>
       Live Rule Based Analysis
     </h3>
 
@@ -20,7 +20,7 @@
       <v-progress-linear
         v-if="loading"
         indeterminate
-        color="deep-purple-accent-4"
+        color="deep-purple accent-4"
         class="ml-4 rounded-lg"
         height="10"
       ></v-progress-linear>
@@ -31,11 +31,11 @@
         <v-col v-for="(val, key) in overview" :key="key" cols="12" sm="6" md="4">
           <v-card class="pa-4 status-card text-center" elevation="4">
             <div
-              class="text-caption text-white text-opacity-80 text-uppercase font-weight-bold mb-1"
+              class="text-caption white--text status-label font-weight-bold mb-1"
             >
               {{ labels[key] }}
             </div>
-            <div class="text-h4 font-weight-black text-white">
+            <div class="text-h4 font-weight-black white--text">
               {{ val }}
             </div>
           </v-card>
@@ -86,7 +86,7 @@
               v-for="ip in item.ips"
               :key="ip"
               color="primary"
-              class="mr-1 mb-1 font-weight-bold shadow-sm"
+              class="mr-1 mb-1 font-weight-bold"
               >{{ ip }}</v-chip
             >
           </div>
@@ -193,6 +193,9 @@ export default {
 </script>
 
 <style scoped>
+.status-label {
+  opacity: 0.8;
+}
 .status-card {
   background: var(--status-card-bg) !important;
 }

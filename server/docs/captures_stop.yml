@@ -1,0 +1,21 @@
+tags:
+  - Capture
+summary: Stop the Running Capture (admin)
+description: Stops dumpcap and Zeek on the sensor. The capture's files stay available until RETENTION_MINUTES after it ended. Admins only.
+produces:
+  - application/json
+security:
+  - Bearer: []
+responses:
+  200:
+    description: The stopped capture (status finished, stop_reason "stopped by user").
+  401:
+    description: Missing or invalid login token.
+  403:
+    description: The caller is not an admin.
+  409:
+    description: No capture is running, or the sensor captures continuously.
+  503:
+    description: Sensor is unreachable.
+  504:
+    description: Sensor request timed out.

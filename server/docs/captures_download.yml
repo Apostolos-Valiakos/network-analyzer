@@ -1,0 +1,31 @@
+tags:
+  - Capture
+summary: Download a Capture
+description: >
+  The whole capture as one pcap (its files merged). For a running capture,
+  the packets captured so far.
+produces:
+  - application/vnd.tcpdump.pcap
+security:
+  - Bearer: []
+parameters:
+  - name: capture_id
+    in: path
+    type: string
+    required: true
+    description: The capture's id, e.g. 20261216-101500.
+responses:
+  200:
+    description: The pcap file.
+  400:
+    description: Invalid capture id.
+  401:
+    description: Missing or invalid login token.
+  404:
+    description: No such capture, or it holds no packets.
+  502:
+    description: The sensor could not merge the capture's files.
+  503:
+    description: Sensor is unreachable.
+  504:
+    description: Sensor request timed out.

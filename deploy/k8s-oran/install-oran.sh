@@ -12,6 +12,18 @@
 #   ./install-oran.sh --list         # the steps, and which are done
 #   ./install-oran.sh --from core    # redo "core" and everything after it
 #   ./install-oran.sh --accept-low-hardware   # continue on low CPU/RAM/disk/no AVX without asking
+#   ./install-oran.sh --ran b210     # RAN on a USRP B210 instead of ZMQ (no question asked)
+#
+# RAN (asked at the start, or --ran zmq|b210; kept in ~/.oran-install/config):
+#   zmq   CU, DU and srsUE pods, the radio simulated over ZeroMQ (default)
+#   b210  CU and a DU on a USRP B210 (srsran-du-b210.yaml, radio settings of
+#         deploy/k8s), real phones/routers with SIMs, added by you in the
+#         Open5GS WebUI. The preflight stops if no B210 is on USB.
+# Both use the O-RAN SC RIC, hw-python and the KPM xApp. Changing the RAN on a
+# re-run deletes the other RAN's objects (by name, only those this script
+# creates: srsran-du + srsue, or srsran-du-b210), restarts the CU, and redoes
+# only the RAN steps (images: only the missing ones; ran; e2e_ue; kpm_xapp).
+# The PENM sensor captures only on demand (Monitoring page, Start capture).
 #
 # It asks at the start for: the VM IP, the repository URL and branch, and the
 # folder to clone into. It then installs the dependencies, clones this
@@ -38,6 +50,8 @@
 #
 # Re-running resumes after the last step that finished (state in
 # ~/.oran-install/). Fix the reported problem, then run the script again.
+# Existing RIC releases (r4-*) are uninstalled and reinstalled only if this
+# script installed them (~/.oran-install/ric-installed); otherwise it stops.
 #
 # Files it writes:
 #   ~/.oran-install/install-<time>.log   everything except secrets
@@ -67,8 +81,25 @@ HW_PYTHON_COMMIT="b06ff0b303"
 HW_PYTHON_IMAGE_TAG="1.1.1"
 CHARTMUSEUM_IMAGE="chartmuseum/chartmuseum:v0.15.0"
 SRSUE_IMSI="999700123456780"
-IMAGES=(open5gs:2.7.6 open5gs-webui:2.7.6 srsran-cu:25.10-zmq srsran-du:24.10-zmq
-        srsue:23.11 kpm-mon-xapp:621ade2 penm-backend:local penm-frontend:local penm-sensor:local)
+# image -> name for build-images.sh; srsue only in ZMQ mode (images_for_mode)
+declare -A IMAGE_BUILD=(
+  [open5gs:2.7.6]=open5gs [open5gs-webui:2.7.6]=open5gs-webui
+  [srsran-cu:25.10-zmq]=srsran-cu-zmq [srsran-du:24.10-zmq]=srsran-du-zmq
+  [srsue:23.11]=srsue [kpm-mon-xapp:621ade2]=kpm-mon-xapp
+  [penm-backend:local]=penm-backend [penm-frontend:local]=penm-frontend [penm-sensor:local]=penm-sensor
+)
+IMAGE_ORDER=(open5gs:2.7.6 open5gs-webui:2.7.6 srsran-cu:25.10-zmq srsran-du:24.10-zmq
+             srsue:23.11 kpm-mon-xapp:621ade2 penm-backend:local penm-frontend:local penm-sensor:local)
+
+# RAN objects in team-5g per mode, by name: switching mode deletes the other
+# mode's. The CU (srsran-cu, srsran-cu-f1u, srsran-cu-config) is shared.
+ZMQ_RAN_OBJECTS=(deployment/srsue service/srsue configmap/srsue-config
+                 deployment/srsran-du service/srsran-du configmap/srsran-du-config)
+B210_RAN_OBJECTS=(deployment/srsran-du-b210 configmap/srsran-du-b210-config)
+# Steps redone when the RAN mode changes
+RAN_STEPS=(images subscriber ran e2e_ue kpm_xapp)
+# Ettus B200/B210 USB IDs (vendor:product): 0020 B200/B210, 0021 B200mini, 0022 B205mini
+B210_USB_IDS="2500:0020 2500:0021 2500:0022"
 
 DEFAULT_REPO_URL="https://github.com/Apostolos-Valiakos/network-analyzer.git"
 DEFAULT_BRANCH="add_postgres"
@@ -78,6 +109,8 @@ DONE_FILE="$STATE_DIR/done"
 CONFIG_FILE="$STATE_DIR/config"
 PROBLEMS_FILE="$STATE_DIR/problems"
 CRED_FILE="$HOME/oran-credentials.txt"
+RIC_MARKER="$STATE_DIR/ric-installed"          # this script ran ric-dep's bin/install
+IMAGES_MISSING_ONLY="$STATE_DIR/images-missing-only"   # set by a RAN switch
 LOG="$STATE_DIR/install-$(date +%Y%m%d-%H%M%S).log"
 
 STEPS=(packages clone_repo clone_ricdep kubernetes namespaces ric_platform
@@ -106,6 +139,9 @@ STEP_LOG_START=0      # log line where the current step's output begins
 SELF="$(readlink -f "${BASH_SOURCE[0]}")"
 KEEPALIVE_PID=""
 ACCEPT_LOW_HW=0
+RAN_FLAG=""           # --ran zmq|b210
+RAN_MODE=""           # chosen RAN
+DEPLOYED_RAN=""       # RAN that step ran last deployed
 
 # ---------------------------------------------------------------- output
 say()   { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
@@ -274,6 +310,23 @@ reset_from() {   # forget <step> and everything after it
     [ $found = 1 ] || { echo "unknown step: $1 (see --list)" >&2; exit 2; }
 }
 
+forget_steps() {   # forget the named steps only
+    local s
+    for s in "$@"; do
+        [ -f "$DONE_FILE" ] && sed -i "/^$s\$/d" "$DONE_FILE"
+        [ -f "$PROBLEMS_FILE" ] && sed -i "/^\[$s\]/d" "$PROBLEMS_FILE"
+    done
+    return 0
+}
+
+images_for_mode() {   # the images this RAN mode needs, in build order
+    local img
+    for img in "${IMAGE_ORDER[@]}"; do
+        [ "$RAN_MODE" = b210 ] && [ "$img" = srsue:23.11 ] && continue
+        echo "$img"
+    done
+}
+
 save_config() {
     cat > "$CONFIG_FILE" <<EOF
 VM_IP=$(printf %q "$VM_IP")
@@ -283,6 +336,8 @@ REPO_DIR=$(printf %q "$REPO_DIR")
 RICDEP_DIR=$(printf %q "$RICDEP_DIR")
 DU_E2_NODE=$(printf %q "${DU_E2_NODE:-}")
 HW_ACK=$(printf %q "${HW_ACK:-}")
+RAN_MODE=$(printf %q "${RAN_MODE:-}")
+DEPLOYED_RAN=$(printf %q "${DEPLOYED_RAN:-}")
 EOF
 }
 
@@ -293,9 +348,12 @@ ask() {   # ask <var> <question> <default>
 }
 
 ask_inputs() {
-    VM_IP="" REPO_URL="" BRANCH="" REPO_DIR="" RICDEP_DIR="" DU_E2_NODE="" HW_ACK=""
+    VM_IP="" REPO_URL="" BRANCH="" REPO_DIR="" RICDEP_DIR="" DU_E2_NODE="" HW_ACK="" RAN_MODE="" DEPLOYED_RAN=""
     # shellcheck disable=SC1090
     [ -f "$CONFIG_FILE" ] && source "$CONFIG_FILE"
+    local previous_ran=$RAN_MODE
+    # Installs from before the RAN choice saved no RAN_MODE: they deployed ZMQ.
+    [ -n "$previous_ran" ] || ! is_done ran || previous_ran=zmq
     local detected
     detected=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="src") print $(i+1)}' | head -1)
     echo "Inputs (Enter keeps the value in brackets):"
@@ -304,10 +362,25 @@ ask_inputs() {
     ask BRANCH     "  Branch" "${BRANCH:-$DEFAULT_BRANCH}"
     ask REPO_DIR   "  Clone into" "${REPO_DIR:-$HOME/network-analyzer}"
     ask RICDEP_DIR "  ric-dep folder" "${RICDEP_DIR:-$HOME/ric-dep}"
+    if [ -n "$RAN_FLAG" ]; then
+        RAN_MODE=$RAN_FLAG
+        echo "  RAN: $RAN_MODE (--ran)"
+    else
+        ask RAN_MODE "  RAN: zmq (simulated radio + srsUE) or b210 (USRP B210, real phones)" "${RAN_MODE:-zmq}"
+    fi
     [[ $VM_IP =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not an IPv4 address: $VM_IP" >&2; exit 2; }
+    [[ $RAN_MODE =~ ^(zmq|b210)$ ]] || { echo "RAN must be zmq or b210, not: $RAN_MODE" >&2; exit 2; }
+    if [ -n "$previous_ran" ] && [ "$previous_ran" != "$RAN_MODE" ]; then
+        echo "  The RAN changes from $previous_ran to $RAN_MODE: the $previous_ran RAN pods are deleted, the CU"
+        echo "  restarted, and only these steps run again: ${RAN_STEPS[*]}."
+    fi
     local go
     read -r -p "Start with these values? [y/N]: " go </dev/tty
     [[ $go =~ ^[Yy]$ ]] || { echo "aborted"; exit 1; }
+    if [ -n "$previous_ran" ] && [ "$previous_ran" != "$RAN_MODE" ]; then
+        forget_steps "${RAN_STEPS[@]}"
+        touch "$IMAGES_MISSING_ONLY"
+    fi
     save_config
 }
 
@@ -365,6 +438,25 @@ check_hardware() {   # below the requirements: list, ask once (or --accept-low-h
     for i in "${!found[@]}"; do problem "hardware: ${found[$i]}"; done
 }
 
+check_b210_usb() {   # an Ettus B2xx on this machine's USB (sysfs; no usbutils needed)
+    local dev id found=""
+    for dev in /sys/bus/usb/devices/*; do
+        [ -r "$dev/idVendor" ] && [ -r "$dev/idProduct" ] || continue
+        id="$(cat "$dev/idVendor"):$(cat "$dev/idProduct")"
+        if [[ " $B210_USB_IDS " == *" $id "* ]]; then
+            found="$id"
+            break
+        fi
+    done
+    [ -n "$found" ] || fail "RAN b210: no USRP B210 on USB (looked for $B210_USB_IDS in /sys/bus/usb/devices).
+Connect it (USB 3), pass it through to the VM if this is a VM, and check with: lsusb | grep -i ettus
+Or run again with --ran zmq for the simulated radio."
+    local speed
+    speed=$(cat "$dev/speed" 2>/dev/null || echo "?")
+    ok "USRP B2xx on USB ($found, $speed Mbit/s)"
+    [ "$speed" = "?" ] || [ "$speed" -ge 5000 ] || warn "the B210 is on a USB 2 link ($speed Mbit/s): 5 MHz may work, more bandwidth will not"
+}
+
 preflight() {
     say "Preflight checks"
     local release
@@ -386,6 +478,7 @@ preflight() {
     check_hardware
     ip -4 -o addr show | grep -qw "$VM_IP" || fail "no interface has $VM_IP: $(ip -4 -br addr)"
     ok "$VM_IP is on this machine"
+    [ "$RAN_MODE" != b210 ] || check_b210_usb
     local url code
     for url in https://github.com https://pkgs.k8s.io https://download.docker.com https://quay.io/v2/ https://nexus3.o-ran-sc.org:10002/v2/ \
                https://nexus3.o-ran-sc.org:10004/v2/ https://registry-1.docker.io/v2/ https://get.helm.sh; do
@@ -418,7 +511,8 @@ step_clone_repo() {
     local f
     for f in deploy/k8s-oran/00-node/install-kubernetes.sh deploy/k8s-oran/00-node/kubeadm-config.yaml \
              deploy/k8s-oran/scripts/build-images.sh \
-             deploy/k8s-oran/10-5g/srsran-du.yaml deploy/k8s/images/srsran/Dockerfile; do
+             deploy/k8s-oran/10-5g/srsran-du.yaml deploy/k8s-oran/10-5g/srsran-du-b210.yaml \
+             deploy/k8s/images/srsran/Dockerfile; do
         [ -f "$REPO_DIR/$f" ] || fail "$f is missing on branch $BRANCH: commit and push deploy/k8s-oran first"
     done
     grep -q 'ARG ENABLE_ZEROMQ' "$REPO_DIR/deploy/k8s/images/srsran/Dockerfile" \
@@ -528,10 +622,16 @@ step_ric_platform() {
     ok "local/ric-common in the chart repository on :8879"
 
     if sudo helm list -A -q | grep -q '^r4-'; then
-        warn "RIC releases from an earlier attempt found: removing them with ric-dep's bin/uninstall"
+        [ -f "$RIC_MARKER" ] || fail "RIC releases (r4-*) exist that this script did not install:
+$(sudo helm list -A 2>&1 | grep -E '^NAME|r4-')
+They are left alone. To replace them with this script's RIC, remove them yourself
+(cd $RICDEP_DIR/bin && sudo ./uninstall), or, if this script did install them
+on this machine before it kept a record, mark them: touch $RIC_MARKER"
+        warn "RIC releases from an earlier run of this script found: removing them with ric-dep's bin/uninstall"
         sudo bash -c "cd '$RICDEP_DIR/bin' && ./uninstall" || warn "bin/uninstall exited non-zero"
         retry 300 10 bash -c "! kubectl get ns ricplt >/dev/null 2>&1" || warn "namespace ricplt still terminating"
     fi
+    touch "$RIC_MARKER"
     sudo bash -c "cd '$RICDEP_DIR/bin' && ./install -f $RIC_RECIPE" \
         || warn "bin/install exited non-zero; checking the pods"
     wait_namespace ricplt 1500
@@ -543,16 +643,31 @@ step_ric_platform() {
     ok "RIC platform running; e2term on NodePort 32222/SCTP"
 }
 
-step_images() {
-    note "building ${#IMAGES[@]} images: this takes hours (srsRAN is the slowest)"
-    VM_IP="$VM_IP" bash "$REPO_DIR/deploy/k8s-oran/scripts/build-images.sh"
-    local img list missing=()
+missing_images() {   # the images of this RAN mode that are not in containerd
+    local img list
     list=$(sudo ctr -n k8s.io images ls -q)
-    for img in "${IMAGES[@]}"; do
-        grep -qx "docker.io/library/$img" <<<"$list" || missing+=("$img")
+    for img in $(images_for_mode); do
+        grep -qx "docker.io/library/$img" <<<"$list" || echo "$img"
     done
-    [ ${#missing[@]} = 0 ] || fail "not in containerd after the build: ${missing[*]}"
-    ok "all ${#IMAGES[@]} images in containerd"
+}
+
+step_images() {
+    local wanted=() img names=() missing
+    mapfile -t wanted < <(images_for_mode)
+    if [ -f "$IMAGES_MISSING_ONLY" ]; then
+        # After a RAN switch: build only what this mode lacks (srsUE for ZMQ).
+        mapfile -t wanted < <(missing_images)
+        [ ${#wanted[@]} -gt 0 ] || note "RAN $RAN_MODE: all its images are already in containerd"
+    fi
+    for img in "${wanted[@]}"; do names+=("${IMAGE_BUILD[$img]}"); done
+    if [ ${#names[@]} -gt 0 ]; then
+        note "building ${#names[@]} images (${names[*]}): this takes hours when srsRAN is among them"
+        VM_IP="$VM_IP" bash "$REPO_DIR/deploy/k8s-oran/scripts/build-images.sh" "${names[@]}"
+    fi
+    missing=$(missing_images | xargs)
+    [ -z "$missing" ] || fail "not in containerd after the build: $missing"
+    rm -f "$IMAGES_MISSING_ONLY"
+    ok "all $(images_for_mode | wc -l) images of RAN $RAN_MODE in containerd"
 }
 
 step_secrets() {
@@ -600,6 +715,10 @@ subscriber_count() {
 }
 
 step_subscriber() {
+    if [ "$RAN_MODE" = b210 ]; then
+        note "RAN b210: no srsUE subscriber; add your SIMs in the Open5GS WebUI (http://$VM_IP:30999)"
+        return 0
+    fi
     bash "$REPO_DIR/deploy/k8s-oran/scripts/add-srsue-subscriber.sh"
     [ "$(subscriber_count)" = 1 ] || fail "subscriber $SRSUE_IMSI not exactly once in MongoDB"
     ok "subscriber $SRSUE_IMSI present"
@@ -613,26 +732,68 @@ e2_nodes_json() {
     [ $rc = 0 ] && echo "$out"
 }
 
-e2_connected_count() {   # prints the number of CONNECTED E2 nodes, sets DU_E2_NODE
-    local states names name n=0 status
-    states=$(e2_nodes_json) || { echo 0; return; }
+e2_connected_names() {   # prints the inventory names of the CONNECTED E2 nodes
+    local states names name status
+    states=$(e2_nodes_json) || return 0
     names=$(jq -r '.[].inventoryName' <<<"$states" 2>/dev/null || true)
-    port_forward ricplt service-ricplt-e2mgr-http 13800 3800 || { echo 0; return; }
+    port_forward ricplt service-ricplt-e2mgr-http 13800 3800 || return 0
     for name in $names; do
         status=$(curl -sf -m 10 "localhost:13800/v1/nodeb/$name" | jq -r '.connectionStatus // empty' 2>/dev/null || true)
-        [ "$status" = CONNECTED ] && n=$((n + 1))
+        [ "$status" = CONNECTED ] && echo "$name"
     done
     port_forward_stop
-    echo "$n"
+}
+
+e2_connected_count() { e2_connected_names | grep -c . || true; }
+
+remove_ran_objects() {   # remove_ran_objects <mode>: delete that mode's RAN objects; 0 if any existed
+    local objs=() o existed=1
+    if [ "$1" = zmq ]; then objs=("${ZMQ_RAN_OBJECTS[@]}"); else objs=("${B210_RAN_OBJECTS[@]}"); fi
+    for o in "${objs[@]}"; do
+        if kubectl -n team-5g get "$o" >/dev/null 2>&1; then
+            existed=0
+            kubectl -n team-5g delete "$o" --wait=true --timeout=120s
+        fi
+    done
+    if [ $existed = 0 ]; then
+        local selector="app=srsran-du-b210"
+        [ "$1" = zmq ] && selector="app in (srsue,srsran-du)"
+        retry 180 5 bash -c "[ -z \"\$(kubectl -n team-5g get pods -l '$selector' --no-headers 2>/dev/null)\" ]" \
+            || warn "the $1 RAN pods are still terminating"
+        ok "removed the $1 RAN objects: ${objs[*]}"
+    fi
+    return $existed
 }
 
 step_ran() {
-    local d="$REPO_DIR/deploy/k8s-oran/10-5g"
-    kubectl apply -f "$d/srsran-cu.yaml" -f "$d/srsran-du.yaml" -f "$d/srsue.yaml"
+    local d="$REPO_DIR/deploy/k8s-oran/10-5g" other du switched=0
+    if [ "$RAN_MODE" = b210 ]; then other=zmq du=srsran-du-b210; else other=b210 du=srsran-du; fi
+    # Only the other mode's objects, by name; nothing else in team-5g is touched.
+    remove_ran_objects "$other" && switched=1
+    local cu_existed=0
+    kubectl -n team-5g get deploy/srsran-cu >/dev/null 2>&1 && cu_existed=1
+    kubectl apply -f "$d/srsran-cu.yaml"
+    if [ $switched = 1 ] && [ $cu_existed = 1 ]; then
+        note "restarting the CU so the new DU sets up F1 and E2 with a clean CU"
+        kubectl -n team-5g rollout restart deploy/srsran-cu
+    fi
     rollout team-5g deploy/srsran-cu 600
-    rollout team-5g deploy/srsran-du 600
-    rollout team-5g deploy/srsue 600
-    ok "CU, DU and srsUE pods running"
+    if [ "$RAN_MODE" = b210 ]; then
+        kubectl apply -f "$d/srsran-du-b210.yaml"
+        rollout team-5g deploy/srsran-du-b210 600
+        ok "CU and B210 DU pods running"
+        sleep 30   # UHD finds the device and loads the FPGA image in the first seconds
+        if kubectl -n team-5g logs deploy/srsran-du-b210 2>/dev/null | grep -Eqi 'uhd error|no devices found|RuntimeError'; then
+            problem "the B210 DU logged a UHD error: $(kubectl -n team-5g logs deploy/srsran-du-b210 2>/dev/null | grep -Ei 'uhd error|no devices found|RuntimeError' | head -3 | tr '\n' ' ')"
+        fi
+    else
+        kubectl apply -f "$d/srsran-du.yaml" -f "$d/srsue.yaml"
+        rollout team-5g deploy/srsran-du 600
+        rollout team-5g deploy/srsue 600
+        ok "CU, DU and srsUE pods running"
+    fi
+    DEPLOYED_RAN=$RAN_MODE
+    save_config
 
     # End-to-end checks from here on: recorded, not fatal.
     if retry 180 5 log_has team-5g open5gs-amf "gNB-N2 accepted"; then
@@ -653,13 +814,14 @@ step_ran() {
     done
     if [ "$n" -ge 3 ]; then ok "e2mgr: $n E2 nodes CONNECTED (DU, CU-CP, CU-UP)"
     else problem "E2: only $n of 3 E2 nodes CONNECTED in e2mgr after 4 min (DU/CU logs, e2term log in ricplt)"; fi
+    # The DU's node among the CONNECTED ones (a removed DU may still be listed, disconnected)
     local states
-    states=$(e2_nodes_json || true)
-    DU_E2_NODE=$(jq -r '.[].inventoryName | select(startswith("gnbd_"))' <<<"${states:-[]}" 2>/dev/null || true)
+    DU_E2_NODE=$(e2_connected_names | grep '^gnbd_' || true)
     if [ "$(wc -w <<<"$DU_E2_NODE")" = 1 ]; then
         ok "DU E2 node: $DU_E2_NODE"
     else
-        problem "could not pick the DU's E2 node (names starting gnbd_: '${DU_E2_NODE}'); the KPM xApp will not start. All: $(jq -c '[.[].inventoryName]' <<<"${states:-[]}" 2>/dev/null || true)"
+        states=$(e2_nodes_json || true)
+        problem "could not pick the DU's E2 node (CONNECTED names starting gnbd_: '${DU_E2_NODE}'); the KPM xApp will not start. All: $(jq -c '[.[].inventoryName]' <<<"${states:-[]}" 2>/dev/null || true)"
         DU_E2_NODE=""
     fi
     save_config
@@ -673,6 +835,10 @@ ue_ip() {
 ue_has_ip() { [[ $(ue_ip) == 10.45.* ]]; }
 
 step_e2e_ue() {
+    if [ "$RAN_MODE" = b210 ]; then
+        note "RAN b210: no srsUE; test with a phone (SIM added in the WebUI)"
+        return 0
+    fi
     if ! retry 240 5 ue_has_ip; then
         problem "srsUE has no 10.45.x.x address on tun_srsue after 4 min (kubectl -n team-5g logs deploy/srsue)"
         return 0
@@ -798,9 +964,13 @@ register_kpm() {
 
 step_kpm_xapp() {
     kubectl apply -f "$REPO_DIR/deploy/k8s-oran/30-xapps/kpm-mon-xapp.yaml"
-    retry 60 10 register_kpm || fail "POST /ric/v1/register to appmgr did not return 2xx"
-    retry 60 5 appmgr_knows_kpm || fail "appmgr does not list kpm-mon-xapp after registering"
-    ok "kpm-mon-xapp registered with appmgr"
+    if retry 30 5 appmgr_knows_kpm; then
+        ok "kpm-mon-xapp already registered with appmgr"
+    else
+        retry 60 10 register_kpm || fail "POST /ric/v1/register to appmgr did not return 2xx"
+        retry 60 5 appmgr_knows_kpm || fail "appmgr does not list kpm-mon-xapp after registering"
+        ok "kpm-mon-xapp registered with appmgr"
+    fi
 
     if [ -z "${DU_E2_NODE:-}" ]; then
         problem "KPM xApp not started: the DU's E2 node ID is unknown (step ran); set it with kubectl -n ricxapp set env deploy/kpm-mon-xapp E2_NODE_ID=... and scale to 1"
@@ -808,6 +978,8 @@ step_kpm_xapp() {
     fi
     kubectl -n ricxapp set env deploy/kpm-mon-xapp "E2_NODE_ID=$DU_E2_NODE"
     kubectl -n ricxapp scale deploy/kpm-mon-xapp --replicas=1
+    # A new pod, so it subscribes again (the DU may be a new one with the same node ID)
+    kubectl -n ricxapp rollout restart deploy/kpm-mon-xapp
     if ! kubectl -n ricxapp rollout status deploy/kpm-mon-xapp --timeout=300s; then
         problem "kpm-mon-xapp pod not ready after 5 min (kubectl -n ricxapp logs deploy/kpm-mon-xapp)"
         return 0
@@ -841,9 +1013,20 @@ PENM UI:          http://$VM_IP:30080
 Open5GS WebUI:    http://$VM_IP:30999
 Passwords:        $CRED_FILE (mode 600)
 Log:              $LOG
-Test the UE:      kubectl -n team-5g exec deploy/srsue -- ip netns exec ue1 ping 8.8.8.8
 KPM xApp output:  kubectl -n ricxapp logs -f deploy/kpm-mon-xapp
+PENM captures:    on demand; start one on the Monitoring page (admin)
 EOF
+    if [ "$RAN_MODE" = b210 ]; then
+        cat <<EOF
+RAN:              b210 (USRP B210; DU log: kubectl -n team-5g logs -f deploy/srsran-du-b210)
+Phones/routers:   add each SIM in the WebUI (Subscriber, +): PLMN 99970, band 3, DL ARFCN 368500
+EOF
+    else
+        cat <<EOF
+RAN:              zmq (simulated radio)
+Test the UE:      kubectl -n team-5g exec deploy/srsue -- ip netns exec ue1 ping 8.8.8.8
+EOF
+    fi
 }
 
 list_steps() {
@@ -865,6 +1048,8 @@ main() {
             --list) mkdir -p "$STATE_DIR"; list_steps; exit 0 ;;
             --from) from=${2:?--from needs a step name}; shift ;;
             --accept-low-hardware) ACCEPT_LOW_HW=1 ;;
+            --ran) RAN_FLAG=${2:?--ran needs zmq or b210}; shift
+                   [[ $RAN_FLAG =~ ^(zmq|b210)$ ]] || { echo "--ran must be zmq or b210" >&2; exit 2; } ;;
             -h|--help) usage; exit 0 ;;
             *) echo "unknown option: $1 (--help)" >&2; exit 2 ;;
         esac
@@ -876,6 +1061,12 @@ main() {
     [ -z "$from" ] || reset_from "$from"
 
     ask_inputs
+    if [ "$RAN_MODE" = b210 ]; then
+        STEP_TEXT[images]="Build the images (no srsUE) and load them into containerd (hours)"
+        STEP_TEXT[subscriber]="(b210: none; SIMs are added in the WebUI)"
+        STEP_TEXT[ran]="CU and B210 DU pods; NG/F1/E2 setup checks"
+        STEP_TEXT[e2e_ue]="(b210: no srsUE; test with a phone)"
+    fi
     echo "sudo is needed throughout; enter your password once:"
     sudo -v </dev/tty
     ( while true; do sudo -n true 2>/dev/null; sleep 50; done ) &
@@ -884,7 +1075,7 @@ main() {
 
     exec > >(tee -a "$LOG") 2>&1
     trap on_error ERR
-    echo "install-oran.sh started $(date -Is); VM_IP=$VM_IP REPO=$REPO_URL@$BRANCH"
+    echo "install-oran.sh started $(date -Is); VM_IP=$VM_IP REPO=$REPO_URL@$BRANCH RAN=$RAN_MODE"
 
     preflight
     if is_done clone_repo && [ -d "$REPO_DIR/.git" ]; then

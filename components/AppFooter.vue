@@ -5,7 +5,7 @@
         <!-- Column 1 -->
         <v-col cols="12" sm="6" class="text-center">
           <h4>Site</h4>
-          <router-link to="/">Home</router-link><br />
+          <router-link to="/">Overview</router-link><br />
           <router-link to="/about">About</router-link><br />
           <router-link to="/contact">Contact</router-link>
         </v-col>

@@ -1,19 +1,17 @@
 <template>
-  <div class="realtime-view">
+  <div class="snapshot-bar d-flex align-center flex-wrap">
+    <a v-if="downloadLink" :href="downloadLink" :download="filename" class="mr-3">
+      Download the snapshot
+    </a>
     <v-btn
       :disabled="disabled"
       color="primary"
-      large
       depressed
-      class="control-btn"
       @click="$emit('generate')"
     >
-      <v-icon left>mdi-download</v-icon>
-      {{ generating ? "Saving snapshot..." : "Generate PCAP" }}
+      <v-icon left>mdi-content-save-outline</v-icon>
+      {{ generating ? "Saving snapshot…" : "Save snapshot" }}
     </v-btn>
-    <div v-if="downloadLink" class="mt-2">
-      <a :href="downloadLink" :download="filename">Download PCAP</a>
-    </div>
   </div>
 </template>
 
@@ -31,20 +29,7 @@ export default {
 </script>
 
 <style scoped>
-.realtime-view {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin-bottom: 24px;
-  padding: 16px;
-  border: 1px dashed var(--highlight-border);
-  border-radius: 16px;
-  background: var(--highlight-bg);
-}
-.control-btn {
-  border-radius: 16px !important;
-  font-weight: 700;
-  text-transform: none;
-  letter-spacing: 0.5px;
+.snapshot-bar {
+  gap: 8px;
 }
 </style>

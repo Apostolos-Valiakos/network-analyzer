@@ -6,7 +6,7 @@ export default {
 
   // Global page headers: https://go.nuxtjs.dev/config-head
   head: {
-    titleTemplate: "%s - by UTH",
+    titleTemplate: "%s – PENM",
     title: "Privacy Enhanced Network Profiler",
     htmlAttrs: {
       lang: "en",

@@ -1,14 +1,6 @@
 <template>
   <v-container class="pa-6" max-width="900">
-    <div class="d-flex align-center mb-6">
-      <v-icon size="32" color="primary" class="mr-3">mdi-shield-account</v-icon>
-      <div>
-        <h1 class="text-h5 font-weight-bold mb-0">User Management</h1>
-        <p class="text-caption grey--text mb-0">
-          Create and manage user accounts
-        </p>
-      </div>
-    </div>
+    <PageHeader title="Users" description="Create and delete user accounts. Admins can also manage captures and other users." />
 
     <!-- Create user card -->
     <v-card class="rounded-xl elevation-4 mb-8">
@@ -194,7 +186,13 @@
 </template>
 
 <script>
+import PageHeader from "@/components/PageHeader.vue";
+
 export default {
+  components: { PageHeader },
+  head() {
+    return { title: "Users" };
+  },
   middleware: ["admin"],
 
   data() {

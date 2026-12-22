@@ -26,7 +26,7 @@
         <v-progress-linear
           v-if="cnnLoading"
           indeterminate
-          color="deep-purple-accent-4"
+          color="deep-purple accent-4"
           class="ml-4 rounded-lg"
           height="10"
         />
@@ -72,7 +72,7 @@
         >
           <template v-slot:item.class_name="{ item }">
             <div class="d-flex align-center font-weight-bold">
-              <v-avatar size="24" color="primary" variant="tonal" class="mr-2">
+              <v-avatar size="24" color="primary" class="mr-2">
                 <span class="text-caption">
                   {{ item.class_name.charAt(0) }}
                 </span>
@@ -132,7 +132,7 @@
       </template>
 
       <div v-else-if="!cnnLoading" class="text-center pa-4">
-        <v-icon size="48" color="grey-lighten-1">mdi-monitor-dashboard</v-icon>
+        <v-icon size="48" color="grey lighten-1">mdi-monitor-dashboard</v-icon>
         <p class="text-subtitle-1 text--secondary mt-2">
           Click "Start Rule Based Analysis" to process data.
         </p>

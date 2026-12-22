@@ -1,7 +1,7 @@
 <template>
   <v-card class="elevation-4 rounded-xl pa-6 mb-8 connection-card">
-    <h3 class="text-h5 font-weight-bold mb-4 text-indigo-darken-1">
-      <v-icon color="indigo-darken-1" class="mr-2" size="large"
+    <h3 class="text-h5 font-weight-bold mb-4">
+      <v-icon color="indigo darken-1" class="mr-2" large
         >mdi-radar-scan</v-icon
       >
       Advanced Service Inspection (Nmap)
@@ -30,7 +30,7 @@
 
     <div class="d-flex align-center mb-6">
       <v-btn
-        color="indigo-darken-1"
+        color="indigo darken-1"
         @click="start"
         :loading="status === 'running'"
         :disabled="status === 'running' || (!customTarget && !analyzedIps.length)"

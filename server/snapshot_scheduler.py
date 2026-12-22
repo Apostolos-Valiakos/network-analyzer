@@ -2,6 +2,9 @@
 Periodic role snapshots of the live network.
 
 Every SNAPSHOT_INTERVAL_SECONDS (default 60, at least 60) a background thread:
+  0. asks the sensor whether it is capturing (/capture/status); captures are
+     on demand, so while none runs the round is skipped (logged once when
+     this changes) and the latest roles stay those of the last capture,
   1. fetches the last interval of traffic from the sensor (/get-pcap slice),
   2. saves it as RESULTS_OUTPUT_DIR/latest_snapshot.pcap (atomically, trimmed),
      which POST /v1/analyze_live analyses on demand,
@@ -31,6 +34,7 @@ _FETCH_TIMEOUT = 120
 
 _started = False
 _start_lock = threading.Lock()
+_last_capturing = None   # the sensor's capture state at the previous round
 
 
 def interval_seconds() -> int:
@@ -47,6 +51,20 @@ def enabled() -> bool:
 
 def snapshot_path() -> str:
     return os.path.join(settings.RESULTS_OUTPUT_DIR, SNAPSHOT_NAME)
+
+
+def sensor_capturing() -> bool:
+    """Whether the sensor captures now. A sensor without /capture/status (an
+    older version, always capturing) counts as capturing. Raises on failure."""
+    response = requests.get(
+        settings.sensor_url("/capture/status"),
+        headers=settings.sensor_headers(),
+        timeout=30,
+    )
+    if response.status_code == 404:
+        return True
+    response.raise_for_status()
+    return bool(response.json().get("capturing"))
 
 
 def fetch_snapshot(window_seconds: int) -> str:
@@ -106,8 +124,25 @@ def store_roles(pcap_path: str, taken_at: float) -> int:
 def run_role_snapshot(app) -> None:
     """One scheduler tick. Never raises: a failed tick is logged and the next
     one tries again."""
+    global _last_capturing
     with app.app_context():
         taken_at = time.time()
+        try:
+            capturing = sensor_capturing()
+        except requests.exceptions.RequestException as exc:
+            logger.warning("Role snapshot: could not ask the sensor whether it captures: %s", exc)
+            return
+        except ValueError:
+            logger.exception("Role snapshot: the sensor's capture status was not valid JSON")
+            return
+        if capturing != _last_capturing:
+            if capturing:
+                logger.info("Role snapshot: the sensor is capturing; snapshots run")
+            else:
+                logger.info("Role snapshot: the sensor is not capturing; snapshots are skipped until a capture starts")
+            _last_capturing = capturing
+        if not capturing:
+            return
         try:
             path = fetch_snapshot(interval_seconds())
         except requests.exceptions.RequestException as exc:

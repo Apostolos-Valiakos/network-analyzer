@@ -9,13 +9,20 @@
       </template>
     </v-snackbar>
 
-    <SnapshotBar
-      :disabled="!isConnected || !isCapturing || isGenerating"
-      :generating="isGenerating"
-      :download-link="downloadLink"
-      :filename="filename"
-      @generate="generateSnapshot"
-    />
+    <PageHeader
+      title="Live capture"
+      description="Packets from the sensor as they arrive. Save a snapshot at any time to analyse what was captured so far."
+    >
+      <template #actions>
+        <SnapshotBar
+          :disabled="!isConnected || !isCapturing || isGenerating"
+          :generating="isGenerating"
+          :download-link="downloadLink"
+          :filename="filename"
+          @generate="generateSnapshot"
+        />
+      </template>
+    </PageHeader>
 
     <ConnectionCard :connected="isConnected" :url.sync="wsUrl" @connect="connect" />
 
@@ -62,13 +69,18 @@ import CaptureMetrics from "@/components/realtime/CaptureMetrics.vue";
 import ConnectionCard from "@/components/realtime/ConnectionCard.vue";
 import GraphPreview from "@/components/realtime/GraphPreview.vue";
 import PacketLog from "@/components/realtime/PacketLog.vue";
+import PageHeader from "@/components/PageHeader.vue";
 import SnapshotBar from "@/components/realtime/SnapshotBar.vue";
 import { base64Size, generateSessionId, ipv4Endpoints } from "@/utils/realtime";
 
 // The page owns the WebSocket to publisher.py and the capture state; the
 // components in components/realtime/ show it and report the user's actions.
 export default {
+  head() {
+    return { title: "Live capture" };
+  },
   components: {
+    PageHeader,
     CaptureControls,
     CaptureMetrics,
     ConnectionCard,

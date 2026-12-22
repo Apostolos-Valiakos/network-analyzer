@@ -135,7 +135,7 @@ describe('continuous_monitoring page', () => {
     await new Promise((resolve) => setTimeout(resolve))
     handlers.new_network_data([flow])
     expect(wrapper.vm.stats).toHaveLength(1)
-    wrapper.vm.isLive = false
+    await wrapper.setData({ range: '1h' })
     handlers.new_network_data([flow])
     expect(wrapper.vm.stats).toHaveLength(1)
   })
@@ -144,10 +144,10 @@ describe('continuous_monitoring page', () => {
     const wrapper = mountPage([])
     await new Promise((resolve) => setTimeout(resolve))
     const addAlerts = jest.fn()
-    wrapper.vm.$refs.jamming.addAlerts = addAlerts
+    wrapper.vm.$refs.jammingPanel.addAlerts = addAlerts
     handlers.jamming_alert([{ session_id: 'g' }])
     expect(addAlerts).toHaveBeenCalledWith([{ session_id: 'g' }])
-    wrapper.vm.isLive = false
+    await wrapper.setData({ range: '1h' })
     handlers.jamming_alert([{ session_id: 'g' }])
     expect(addAlerts).toHaveBeenCalledTimes(1)
   })
@@ -156,10 +156,52 @@ describe('continuous_monitoring page', () => {
     const wrapper = mountPage([])
     await new Promise((resolve) => setTimeout(resolve))
     const load = jest.fn()
-    wrapper.vm.$refs.jamming.load = load
+    wrapper.vm.$refs.jammingPanel.load = load
     wrapper.vm.apply()
     expect(load).toHaveBeenCalledTimes(1)
     expect(wrapper.vm.$api.json).toHaveBeenCalledTimes(2)
+  })
+
+  it('a preset range ends now and loads at once', async () => {
+    const wrapper = mountPage([])
+    await new Promise((resolve) => setTimeout(resolve))
+    wrapper.vm.$api.json.mockClear()
+    const before = Date.now()
+    wrapper.vm.pickRange('6h')
+    expect(wrapper.vm.range).toBe('6h')
+    expect(wrapper.vm.isLive).toBe(false)
+    const span = wrapper.vm.endTimestamp - wrapper.vm.startTimestamp
+    expect(span).toBe(6 * 3600)
+    expect(wrapper.vm.endTimestamp * 1000).toBeGreaterThan(before - 60000)
+    expect(wrapper.vm.$api.json).toHaveBeenCalledTimes(1)
+  })
+
+  it('Custom waits for Show', async () => {
+    const wrapper = mountPage([])
+    await new Promise((resolve) => setTimeout(resolve))
+    wrapper.vm.$api.json.mockClear()
+    wrapper.vm.selectRange('custom')
+    expect(wrapper.vm.$api.json).not.toHaveBeenCalled()
+  })
+
+  it('explains an empty range from the capture status', async () => {
+    const wrapper = mountPage([])
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(wrapper.vm.empty.text).toBe('No flows were recorded in this range.')
+
+    wrapper.vm.onCaptureStatus({ mode: 'on-demand', current: null })
+    expect(wrapper.vm.empty.text).toMatch(/isn't capturing/)
+    expect(wrapper.vm.empty.showCaptures).toBe(true)
+
+    wrapper.vm.onCaptureStatus({ mode: 'on-demand', current: { id: 'c1', ends_at: 1 } })
+    expect(wrapper.vm.empty.text).toMatch(/is capturing/)
+    expect(wrapper.vm.empty.showCaptures).toBe(false)
+
+    wrapper.vm.onCaptureStatus({ mode: 'continuous', current: null })
+    expect(wrapper.vm.capturing).toBe(true)
+
+    wrapper.vm.onCaptureError('Sensor unreachable')
+    expect(wrapper.vm.empty.text).toMatch(/isn't answering/)
   })
 
   it('shows an error when statistics cannot be loaded', async () => {

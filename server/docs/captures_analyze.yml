@@ -1,0 +1,47 @@
+tags:
+  - Capture
+summary: Analyze a Capture
+description: >
+  Copies the capture from the sensor and runs the same full analysis as
+  POST /automated-analysis on it. It is stored in History as the caller's,
+  with source "capture", and the answer has the same fields.
+
+  Rate limit: 5 requests per minute.
+consumes:
+  - application/json
+produces:
+  - application/json
+security:
+  - Bearer: []
+parameters:
+  - name: capture_id
+    in: path
+    type: string
+    required: true
+    description: The capture's id, e.g. 20261216-101500.
+  - name: body
+    in: body
+    required: false
+    schema:
+      type: object
+      properties:
+        model_name: {type: string, default: rule_based, description: Accepted for compatibility and ignored.}
+responses:
+  200:
+    description: As POST /automated-analysis (filename, analysis, roles, role_details, ue_sessions, privacy_records, summary, signalling, applications, findings, warnings).
+  400:
+    description: Invalid capture id.
+  401:
+    description: Missing or invalid login token.
+  404:
+    description: No such capture, or it holds no packets.
+  429:
+    description: Rate limit exceeded.
+  500:
+    description: The analysis failed.
+  502:
+    description: Copying the capture from the sensor failed.
+  503:
+    description: Sensor is unreachable.
+  504:
+    description: Sensor request timed out.

@@ -1,16 +1,9 @@
 <template>
   <v-container class="pa-6" style="max-width: 1200px">
-    <div class="d-flex align-center mb-6">
-      <v-icon size="32" color="primary" class="mr-3">mdi-file-upload-outline</v-icon>
-      <div>
-        <h1 class="text-h5 font-weight-bold mb-0">Upload PCAP for Full Analysis</h1>
-        <p class="text-caption mb-0 text-dim">
-          Everything PENM can learn from a capture: summary, roles, protocols,
-          conversations, subscribers, privacy, clustering, and on request an
-          Nmap scan of the IPs that have a role.
-        </p>
-      </div>
-    </div>
+    <PageHeader
+      title="Analyze"
+      description="Everything PENM can learn from one capture: roles, security findings, signalling, conversations, applications, subscribers and clusters, and on request an Nmap scan of the IPs that have a role."
+    />
 
     <v-card class="themed-card rounded-xl pa-5 mb-6">
       <v-file-input
@@ -24,6 +17,10 @@
         hide-details
         @change="handleFile"
       />
+      <p v-if="!analysis && !file && !captureId" class="text-body-2 text-dim mt-3 mb-0">
+        Pick a .pcap file to analyse it. Captures recorded by the sensor are
+        analysed from Monitoring, in the Captures panel.
+      </p>
       <v-btn
         :disabled="!file"
         :loading="loading"
@@ -34,6 +31,10 @@
         <v-icon left>mdi-play-circle-outline</v-icon>
         Analyse
       </v-btn>
+      <v-alert v-if="captureId" type="info" dense text class="mt-4 mb-0">
+        Copying capture {{ captureId }} from the sensor and analysing it. Large
+        captures take several minutes.
+      </v-alert>
     </v-card>
 
     <v-alert
@@ -79,8 +80,22 @@
         </div>
       </v-card>
 
+      <!-- Section index: counts that jump to each section -->
+      <nav class="section-index mb-5" aria-label="Sections of this result">
+        <v-chip
+          v-for="section in sectionIndex"
+          :key="section.ref"
+          small
+          :outlined="!section.color"
+          :color="section.color"
+          :text-color="section.color === 'warning' ? 'black' : section.color ? 'white' : undefined"
+          class="mr-2 mb-1"
+          @click="scrollToSection(section.ref)"
+        >{{ section.label }}</v-chip>
+      </nav>
+
       <!-- Roles & traffic -->
-      <v-card class="themed-card rounded-xl pa-5 mb-5">
+      <v-card ref="roles" class="themed-card rounded-xl pa-5 mb-5 section-card">
         <RoleDetailsTable
           :details="roleDetails"
           :scan="scanResults"
@@ -115,25 +130,40 @@
           {{ scanJob.result.summary.cves }} CVEs. Open a row for the ports.
           <div v-for="w in scanJob.warnings || []" :key="w" class="text-caption">{{ w }}</div>
         </v-alert>
-        <div class="d-flex flex-wrap btn-gap mt-4">
-          <v-btn color="success" small :loading="savingJson" @click="saveRoles('json')">
-            <v-icon left small>mdi-code-json</v-icon>
-            Roles (JSON)
-          </v-btn>
-          <v-btn color="success" small :loading="savingCsv" @click="saveRoles('csv')">
-            <v-icon left small>mdi-table</v-icon>
-            Roles (CSV)
-          </v-btn>
-          <template v-if="scanJob">
-            <v-btn color="success" small outlined @click="saveScanJson">
-              <v-icon left small>mdi-code-json</v-icon>
-              Roles + scan (JSON)
-            </v-btn>
-            <v-btn color="success" small outlined :loading="savingScanCsv" @click="saveScanCsv">
-              <v-icon left small>mdi-table</v-icon>
-              Roles + scan (CSV)
-            </v-btn>
-          </template>
+        <div class="d-flex mt-4">
+          <v-menu offset-y>
+            <template v-slot:activator="{ on, attrs }">
+              <v-btn
+                small
+                outlined
+                color="primary"
+                :loading="savingJson || savingCsv || savingScanCsv"
+                v-bind="attrs"
+                v-on="on"
+              >
+                <v-icon left small>mdi-download</v-icon>
+                Export roles
+                <v-icon right small>mdi-menu-down</v-icon>
+              </v-btn>
+            </template>
+            <v-list dense>
+              <v-list-item @click="saveRoles('csv')">
+                <v-list-item-title>Roles as CSV</v-list-item-title>
+              </v-list-item>
+              <v-list-item @click="saveRoles('json')">
+                <v-list-item-title>Roles as JSON</v-list-item-title>
+              </v-list-item>
+              <template v-if="scanJob">
+                <v-divider></v-divider>
+                <v-list-item @click="saveScanCsv">
+                  <v-list-item-title>Roles and scan as CSV</v-list-item-title>
+                </v-list-item>
+                <v-list-item @click="saveScanJson">
+                  <v-list-item-title>Roles and scan as JSON</v-list-item-title>
+                </v-list-item>
+              </template>
+            </v-list>
+          </v-menu>
         </div>
         <ProfileScanDialog
           v-if="filename"
@@ -144,25 +174,8 @@
         />
       </v-card>
 
-      <!-- Conversations -->
-      <v-card v-if="analysis.graph" class="themed-card rounded-xl pa-5 mb-5">
-        <div class="text-h6 font-weight-bold mb-2">Conversations</div>
-        <p class="text-caption text-dim mb-0">IPs and the packets between them.</p>
-        <NetworkGraph :graph-data="analysis.graph" />
-      </v-card>
-
-      <!-- 5G signalling -->
-      <v-card class="themed-card rounded-xl pa-5 mb-5">
-        <div class="text-h6 font-weight-bold mb-1">5G signalling</div>
-        <p class="text-caption text-dim mb-3">
-          NGAP, NAS-5GS, E2AP, PFCP, GTPv2 and SBI messages, the procedures they
-          make up, their failures, and a timeline per UE.
-        </p>
-        <SignallingSection :report="signalling" />
-      </v-card>
-
       <!-- Security findings -->
-      <v-card class="themed-card rounded-xl pa-5 mb-5">
+      <v-card ref="findings" class="themed-card rounded-xl pa-5 mb-5 section-card">
         <div class="text-h6 font-weight-bold mb-1">Security findings</div>
         <p class="text-caption text-dim mb-3">
           Weaknesses seen in the signalling: security switched off, identities in
@@ -171,8 +184,25 @@
         <FindingsSection :report="findings" />
       </v-card>
 
+      <!-- 5G signalling -->
+      <v-card ref="signalling" class="themed-card rounded-xl pa-5 mb-5 section-card">
+        <div class="text-h6 font-weight-bold mb-1">5G signalling</div>
+        <p class="text-caption text-dim mb-3">
+          NGAP, NAS-5GS, E2AP, PFCP, GTPv2 and SBI messages, the procedures they
+          make up, their failures, and a timeline per UE.
+        </p>
+        <SignallingSection :report="signalling" />
+      </v-card>
+
+      <!-- Conversations -->
+      <v-card v-if="analysis.graph" ref="conversations" class="themed-card rounded-xl pa-5 mb-5 section-card">
+        <div class="text-h6 font-weight-bold mb-2">Conversations</div>
+        <p class="text-caption text-dim mb-0">IPs and the packets between them.</p>
+        <NetworkGraph :graph-data="analysis.graph" />
+      </v-card>
+
       <!-- Applications -->
-      <v-card class="themed-card rounded-xl pa-5 mb-5">
+      <v-card ref="applications" class="themed-card rounded-xl pa-5 mb-5 section-card">
         <div class="text-h6 font-weight-bold mb-1">Applications</div>
         <p class="text-caption text-dim mb-3">
           What the traffic is, from server names, DNS, protocols and ports. UE
@@ -182,7 +212,7 @@
       </v-card>
 
       <!-- Subscribers & privacy -->
-      <v-card class="themed-card rounded-xl pa-5 mb-5">
+      <v-card ref="subscribers" class="themed-card rounded-xl pa-5 mb-5 section-card">
         <div class="text-h6 font-weight-bold mb-3">Subscribers &amp; privacy</div>
         <UeSessionsTable :records="ueSessions" />
         <PrivacyPanel
@@ -193,7 +223,7 @@
       </v-card>
 
       <!-- Clustering -->
-      <v-card class="themed-card rounded-xl pa-5 mb-5">
+      <v-card ref="clusters" class="themed-card rounded-xl pa-5 mb-5 section-card">
         <div class="d-flex align-center mb-3">
           <div class="text-h6 font-weight-bold">Behaviour clusters</div>
           <v-spacer></v-spacer>
@@ -230,6 +260,7 @@ import ProfileScanDialog from "@/components/analyze/ProfileScanDialog.vue";
 import SignallingSection from "@/components/analyze/SignallingSection.vue";
 import UeSessionsTable from "@/components/analyze/UeSessionsTable.vue";
 import NetworkGraph from "@/components/NetworkGraph.vue";
+import PageHeader from "@/components/PageHeader.vue";
 import PrivacyPanel from "@/components/PrivacyPanel.vue";
 import RoleDetailsTable from "@/components/RoleDetailsTable.vue";
 import WarningsAlert from "@/components/WarningsAlert.vue";
@@ -246,6 +277,7 @@ export default {
     ClusteringSection,
     SignallingSection,
     NetworkGraph,
+    PageHeader,
     PrivacyPanel,
     ProfileScanDialog,
     RoleDetailsTable,
@@ -253,9 +285,14 @@ export default {
     WarningsAlert,
   },
 
+  head() {
+    return { title: "Analyze" };
+  },
+
   data() {
     return {
       file: null,
+      captureId: null,
       loading: false,
       error: null,
       savingJson: false,
@@ -316,6 +353,37 @@ export default {
     scanResults() {
       return this.scanJob ? scanByIp(this.scanJob.result) : {};
     },
+    // One chip per section, with the count people look for first.
+    sectionIndex() {
+      const sections = [{ ref: "roles", label: `Roles ${this.scannableCount}` }];
+      const f = this.findings;
+      if (f && f.totals) {
+        const by = f.totals.by_severity || {};
+        const parts = ["high", "medium", "low"].filter((k) => by[k]).map((k) => `${by[k]} ${k}`);
+        const color = by.high ? "error" : by.medium ? "warning" : undefined;
+        sections.push({
+          ref: "findings",
+          label: parts.length ? `Findings: ${parts.join(", ")}` : "Findings: none",
+          color,
+        });
+      } else {
+        sections.push({ ref: "findings", label: "Findings" });
+      }
+      const sig = this.signalling;
+      sections.push({
+        ref: "signalling",
+        label: sig && sig.totals ? `Signalling: ${(sig.totals.messages || 0).toLocaleString()} messages` : "Signalling",
+      });
+      if (this.analysis && this.analysis.graph) sections.push({ ref: "conversations", label: "Conversations" });
+      const apps = this.applications;
+      sections.push({
+        ref: "applications",
+        label: apps && apps.totals ? `Applications: ${(apps.totals.flows || 0).toLocaleString()} flows` : "Applications",
+      });
+      sections.push({ ref: "subscribers", label: `Subscribers ${groupUeSessions(this.ueSessions).length}` });
+      sections.push({ ref: "clusters", label: this.clusters.length ? `Clusters ${this.clusters.length}` : "Clusters" });
+      return sections;
+    },
     summaryMetrics() {
       const s = this.summary;
       const roles = Object.values(this.roleDetails);
@@ -336,12 +404,21 @@ export default {
   },
 
   mounted() {
-    this.loadCachedResults();
+    const capture = this.$route && this.$route.query.capture;
+    if (capture) this.runCaptureAnalysis(String(capture));
+    else this.loadCachedResults();
   },
 
   methods: {
     handleFile(f) {
       this.file = f;
+    },
+    scrollToSection(ref) {
+      const target = this.$refs[ref];
+      const el = target && (target.$el || target);
+      if (el && typeof el.scrollIntoView === "function") {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
     },
 
     // ── Cache (this browser only) ─────────────────────────────────────────
@@ -403,24 +480,51 @@ export default {
           { method: "POST", body: form },
           "Analysis failed"
         );
-        this.filename = data.filename;
-        this.originalName = this.file.name;
-        this.analysis = data.analysis;
-        this.response = data;
-        this.loadedFromCache = false;
-        this.ipProtocols = {};
-        this.suggested = {};
-        this.clusters = [];
-        this.scanJob = null;
-        this.saveCache();
-        // The rest loads in the background; each section shows its own state.
-        this.loadProtocols();
-        this.loadClustering();
+        this.applyAnalysis(data, this.file.name);
       } catch (err) {
         this.error = `Analysis failed: ${err.message}`;
       } finally {
         this.loading = false;
       }
+    },
+
+    // A sensor capture (Continuous Monitoring → Analyze): the backend copies
+    // it from the sensor and analyses it like an upload.
+    async runCaptureAnalysis(captureId) {
+      this.loading = true;
+      this.error = null;
+      this.captureId = captureId;
+      try {
+        const data = await this.$api.json(
+          `/v1/captures/${encodeURIComponent(captureId)}/analyze`,
+          { method: "POST" },
+          "Analysis failed"
+        );
+        this.applyAnalysis(data, data.original_filename || `capture ${captureId}`);
+      } catch (err) {
+        this.error = `Analysis of capture ${captureId} failed: ${err.message}`;
+      } finally {
+        this.loading = false;
+        this.captureId = null;
+        // Reloading the page must not analyse (and store) the capture again.
+        if (this.$route.query.capture) this.$router.replace({ query: {} });
+      }
+    },
+
+    applyAnalysis(data, originalName) {
+      this.filename = data.filename;
+      this.originalName = originalName;
+      this.analysis = data.analysis;
+      this.response = data;
+      this.loadedFromCache = false;
+      this.ipProtocols = {};
+      this.suggested = {};
+      this.clusters = [];
+      this.scanJob = null;
+      this.saveCache();
+      // The rest loads in the background; each section shows its own state.
+      this.loadProtocols();
+      this.loadClustering();
     },
 
     async loadProtocols() {
@@ -528,5 +632,16 @@ export default {
 }
 .btn-gap {
   gap: 12px;
+}
+/* Stays under the app bar (60 px) while the sections scroll past. */
+.section-index {
+  position: sticky;
+  top: 60px;
+  z-index: 2;
+  padding: 8px 0 4px;
+  background: var(--app-bg);
+}
+.section-card {
+  scroll-margin-top: 112px;
 }
 </style>

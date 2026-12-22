@@ -104,6 +104,32 @@ class TestHistoryPcaps:
                   "upload_time", "status", "source", "has_result"):
             assert f in row, f"Missing field: {f}"
 
+    def test_findings_by_severity_from_the_stored_result(self, client, app, admin_user, admin_headers):
+        result = {
+            "total_packets": 10,
+            "findings": {"totals": {"findings": 3, "by_severity": {"high": 1, "medium": 2, "low": 0}}},
+        }
+        _make_pcap(app, admin_user["id"], "with_findings.pcap", analysis_result=result)
+        row = client.get("/v1/history/pcaps", headers=admin_headers).get_json()[0]
+        assert row["findings_by_severity"] == {"high": 1, "medium": 2, "low": 0}
+
+    @pytest.mark.parametrize("result", [
+        None,
+        {"total_packets": 10},
+        {"total_packets": 10, "findings": None},
+        {"total_packets": 10, "findings": {"totals": "bad"}},
+    ])
+    def test_no_findings_key_without_a_findings_report(self, client, app, admin_user, admin_headers, result):
+        _make_pcap(app, admin_user["id"], "no_findings.pcap", analysis_result=result)
+        row = client.get("/v1/history/pcaps", headers=admin_headers).get_json()[0]
+        assert "findings_by_severity" not in row
+
+    def test_generated_list_has_findings_too(self, client, app, admin_user, admin_headers):
+        result = {"findings": {"totals": {"by_severity": {"high": 0, "medium": 0, "low": 4}}}}
+        _make_pcap(app, admin_user["id"], "gen_findings.pcap", source="generated", analysis_result=result)
+        row = client.get("/v1/history/generated", headers=admin_headers).get_json()[0]
+        assert row["findings_by_severity"] == {"high": 0, "medium": 0, "low": 4}
+
 
 # ── GET /v1/history/generated ────────────────────────────────────────────────
 

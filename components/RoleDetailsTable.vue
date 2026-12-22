@@ -30,14 +30,29 @@
       item-key="ip"
       show-expand
       :expanded.sync="expanded"
+      group-by="plane"
+      :items-per-page="50"
+      :footer-props="{ 'items-per-page-options': [10, 25, 50, -1] }"
       dense
       class="packet-table elevation-2"
     >
+      <template v-slot:group.header="{ group, items, headers: cols }">
+        <td :colspan="cols.length" class="plane-header text-body-2 font-weight-bold">
+          {{ planeLabel(group) }}, {{ items.length }}
+        </td>
+      </template>
       <template v-slot:item.confidence="{ item }">
-        {{ formatConfidence(item.confidence) }}
+        <span class="d-inline-flex align-center">
+          <span
+            v-if="typeof item.confidence === 'number'"
+            class="confidence-bar mr-2"
+            aria-hidden="true"
+          ><span :style="{ width: Math.round(item.confidence * 100) + '%' }"></span></span>
+          {{ formatConfidence(item.confidence) }}
+        </span>
       </template>
       <template v-slot:item.pod="{ item }">
-        <span v-if="item.podLabel">{{ item.podLabel }}</span>
+        <span v-if="item.podLabel">{{ podText(item) }}</span>
         <span v-else class="grey--text">—</span>
       </template>
       <template v-slot:item.hint="{ item }">
@@ -113,6 +128,8 @@
 // labels suggest (k8s.hint_role / suggested_role / k8s_mismatch). On the
 // Analyze page also each IP's protocol stacks and, after Profile & Scan, its
 // open ports and CVEs.
+import { planeGroupKey, planeLabelFromGroupKey } from "@/utils/roles";
+
 const ALL = "All namespaces";
 const ALL_ROLES = "All roles";
 
@@ -149,6 +166,7 @@ export default {
             cveCount: cves.size,
             protocols: this.protocols[ip] || [],
             role: d.role,
+            plane: planeGroupKey(d.role),
             confidence: d.confidence,
             reasoning: d.reasoning,
             namespace: k8s.namespace || "",
@@ -201,6 +219,16 @@ export default {
     portLabel(port) {
       return `${port.port}/${port.protocol}` + (port.service ? ` ${port.service}` : "");
     },
+    planeLabel(groupKey) {
+      return planeLabelFromGroupKey(groupKey);
+    },
+    // Without the namespace when the table is already filtered to one.
+    podText(item) {
+      if (this.namespace !== ALL && item.namespace && item.podLabel.startsWith(item.namespace + "/")) {
+        return item.podLabel.slice(item.namespace.length + 1);
+      }
+      return item.podLabel;
+    },
     formatConfidence(value) {
       return typeof value === "number" ? value.toFixed(2) : "—";
     },
@@ -211,5 +239,24 @@ export default {
 <style scoped>
 .namespace-filter {
   max-width: 260px;
+}
+.plane-header {
+  color: var(--text-secondary);
+}
+.packet-table ::v-deep .v-row-group__header {
+  background: var(--highlight-bg) !important;
+}
+.confidence-bar {
+  display: inline-block;
+  width: 48px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+.confidence-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--metric-value);
 }
 </style>

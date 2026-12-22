@@ -1,5 +1,5 @@
 <template>
-  <v-container class="dark-page-container" fluid>
+  <v-container class="monitoring-page pa-6" fluid>
     <v-snackbar v-model="snackbar" :color="snackbarType" timeout="3000">
       {{ snackbarText }}
       <template v-slot:action="{ attrs }">
@@ -9,179 +9,182 @@
       </template>
     </v-snackbar>
 
-    <v-row>
-      <v-col cols="12">
-        <v-card class="elevation-8 rounded-xl pa-6 status-card">
-          <div class="d-flex justify-space-between align-center">
-            <div>
-              <h2 class="text-h4 font-weight-bold text-white mb-2">
-                Continuous Monitoring Dashboard
-              </h2>
-              <p class="text-white text-opacity-80 mb-0">
-                Live network statistics, traffic trends, and role snapshots
-              </p>
-            </div>
-            <v-icon size="64" color="white" class="opacity-50"
-              >mdi-monitor-dashboard</v-icon
-            >
-          </div>
-        </v-card>
-      </v-col>
-    </v-row>
+    <PageHeader
+      title="Monitoring"
+      description="What the sensor sees right now, and the traffic in the selected time range."
+    />
 
-    <v-row class="mt-4">
-      <v-col cols="12" md="5">
-        <v-card class="elevation-4 rounded-xl pa-4 h-100">
-          <h3 class="text-h6 mb-4">Timeframe Selection</h3>
-          <v-row>
-            <v-col cols="12" sm="6">
-              <v-text-field
-                v-model="startTime"
-                label="Start Time"
-                type="datetime-local"
-                hide-details
-              ></v-text-field>
-            </v-col>
-            <v-col cols="12" sm="6">
-              <v-text-field
-                v-model="endTime"
-                label="End Time"
-                type="datetime-local"
-                hide-details
-              ></v-text-field>
-            </v-col>
-            <v-col
-              cols="12"
-              class="d-flex align-center justify-space-between mt-2"
-            >
-              <v-switch
-                v-model="isLive"
-                label="Live Mode"
-                color="success"
-                hide-details
-              ></v-switch>
-              <v-btn
-                color="primary"
-                @click="apply"
-                :loading="loading"
-                width="120"
-                >Apply</v-btn
-              >
-            </v-col>
-          </v-row>
-        </v-card>
-      </v-col>
+    <StatusStrip
+      ref="status"
+      class="mb-6"
+      :capture-status="captureStatus"
+      :capture-error="captureError"
+      linked
+      @select="scrollTo"
+    />
 
-      <v-col cols="12" md="3">
-        <v-card
-          class="elevation-4 rounded-xl pa-4 h-100 d-flex flex-column justify-center"
+    <section ref="capture" class="mb-6">
+      <CapturePanel @status="onCaptureStatus" @status-error="onCaptureError" />
+    </section>
+
+    <section ref="jamming" class="mb-6">
+      <JammingAlertsPanel
+        ref="jammingPanel"
+        :start-time="startTimestamp"
+        :end-time="endTimestamp"
+      />
+    </section>
+
+    <section ref="roles" class="mb-6">
+      <LiveAnalysisPanel @analyzed="analyzedIps = $event" />
+    </section>
+
+    <!-- Traffic in the selected range -->
+    <v-card class="themed-card rounded-xl pa-5 mb-6">
+      <div class="d-flex align-center flex-wrap mb-3 range-row">
+        <h2 class="text-h6 font-weight-bold mr-4">Traffic</h2>
+        <v-btn-toggle
+          v-model="range"
+          mandatory
+          dense
+          color="primary"
+          aria-label="Time range"
         >
-          <h3 class="text-subtitle-1 font-weight-bold mb-3 text-center">
-            Raw PCAP
-          </h3>
-          <v-btn color="secondary" class="mb-3" @click="downloadHeadersPcap"
-            >Headers Only</v-btn
-          >
-          <v-btn color="green-darken-1" @click="downloadFullPcap"
-            >Full Payload</v-btn
-          >
-        </v-card>
-      </v-col>
+          <v-btn
+            v-for="r in ranges"
+            :key="r.value"
+            :value="r.value"
+            small
+            @click="selectRange(r.value)"
+          >{{ r.label }}</v-btn>
+        </v-btn-toggle>
+        <v-progress-circular
+          v-if="loading"
+          indeterminate
+          size="18"
+          width="2"
+          class="ml-3"
+          aria-label="Loading flows"
+        ></v-progress-circular>
+      </div>
 
-      <v-col cols="12" md="4">
-        <v-card
-          class="elevation-4 rounded-xl pa-4 h-100 d-flex flex-column justify-center"
-        >
-          <h3 class="text-subtitle-1 font-weight-bold mb-2 text-center">
-            Export Analytics
-          </h3>
+      <v-row v-if="range === 'custom'" dense align="center" class="mb-2">
+        <v-col cols="12" sm="5">
           <v-text-field
-            v-model="exportLimit"
-            label="Limit (Optional, leave blank for all)"
-            type="number"
+            v-model="startTime"
+            label="From"
+            type="datetime-local"
+            dense
+            outlined
             hide-details
-            class="mb-3"
           ></v-text-field>
-          <div class="d-flex" style="gap: 8px">
-            <v-btn color="info" class="flex-grow-1" @click="downloadAnalytics('csv')"
-              >CSV</v-btn
-            >
-            <v-btn
-              color="warning"
-              class="flex-grow-1"
-              @click="downloadAnalytics('json')"
-              >JSON</v-btn
-            >
+        </v-col>
+        <v-col cols="12" sm="5">
+          <v-text-field
+            v-model="endTime"
+            label="To"
+            type="datetime-local"
+            dense
+            outlined
+            hide-details
+          ></v-text-field>
+        </v-col>
+        <v-col cols="12" sm="2">
+          <v-btn color="primary" depressed block :loading="loading" @click="apply">Show</v-btn>
+        </v-col>
+      </v-row>
+
+      <p class="text-caption text-dim mb-4">{{ rangeCaption }}</p>
+
+      <template v-if="stats.length > 0">
+        <v-row dense class="mb-2">
+          <v-col v-for="total in totals" :key="total.label" cols="12" sm="4">
+            <div class="total-box pa-3 text-center">
+              <div class="text-caption text-dim">{{ total.label }}</div>
+              <div class="text-h5 font-weight-bold">{{ total.value }}</div>
+            </div>
+          </v-col>
+        </v-row>
+
+        <MonitoringCharts :stats="stats" :live="isLive" />
+
+        <FlowLogTable :stats="stats" class="mt-4" />
+      </template>
+
+      <div v-else-if="!loading" class="empty-state pa-4">
+        <div class="text-subtitle-1 font-weight-bold mb-1">{{ empty.title }}</div>
+        <p class="text-body-2 text-dim mb-3">{{ empty.text }}</p>
+        <div class="d-flex flex-wrap btn-gap">
+          <v-btn v-if="empty.showCaptures" small depressed color="primary" @click="scrollTo('capture')">
+            Go to captures
+          </v-btn>
+          <v-btn v-if="range !== '24h'" small text color="primary" @click="pickRange('24h')">
+            Show the last 24 h
+          </v-btn>
+        </div>
+      </div>
+    </v-card>
+
+    <section class="mb-6">
+      <ScanPanel :analyzed-ips="analyzedIps" />
+    </section>
+
+    <!-- Downloads -->
+    <v-card class="themed-card rounded-xl pa-5">
+      <h2 class="text-h6 font-weight-bold mb-1">Downloads</h2>
+      <p class="text-caption text-dim mb-4">For the selected time range unless noted.</p>
+      <v-row>
+        <v-col cols="12" md="6">
+          <div class="text-subtitle-2 font-weight-bold mb-2">Flows</div>
+          <div class="d-flex align-center flex-wrap btn-gap">
+            <v-text-field
+              v-model="exportLimit"
+              label="Row limit"
+              placeholder="All"
+              type="number"
+              min="1"
+              dense
+              outlined
+              hide-details
+              class="limit-field"
+            ></v-text-field>
+            <v-btn small outlined color="primary" @click="downloadAnalytics('csv')">
+              <v-icon left small>mdi-table</v-icon>
+              CSV
+            </v-btn>
+            <v-btn small outlined color="primary" @click="downloadAnalytics('json')">
+              <v-icon left small>mdi-code-json</v-icon>
+              JSON
+            </v-btn>
           </div>
-        </v-card>
-      </v-col>
-    </v-row>
-
-    <template v-if="!loading && stats.length > 0">
-      <v-row class="mt-4">
-        <v-col cols="12" md="4">
-          <v-card class="elevation-4 rounded-xl pa-4 text-center">
-            <h4 class="text-subtitle-1 grey--text text--darken-1">
-              Total Bytes Transferred
-            </h4>
-            <h2 class="text-h3 primary--text font-weight-bold">
-              {{ formatBytes(totalBytes) }}
-            </h2>
-          </v-card>
+          <p class="text-caption text-dim mt-2 mb-0">Leave the row limit blank to export every flow.</p>
         </v-col>
-        <v-col cols="12" md="4">
-          <v-card class="elevation-4 rounded-xl pa-4 text-center">
-            <h4 class="text-subtitle-1 grey--text text--darken-1">Total Packets</h4>
-            <h2 class="text-h3 info--text font-weight-bold">
-              {{ totalPackets.toLocaleString() }}
-            </h2>
-          </v-card>
-        </v-col>
-        <v-col cols="12" md="4">
-          <v-card class="elevation-4 rounded-xl pa-4 text-center">
-            <h4 class="text-subtitle-1 grey--text text--darken-1">Total Flow Records</h4>
-            <h2 class="text-h3 success--text font-weight-bold">
-              {{ stats.length }}
-            </h2>
-          </v-card>
+        <v-col cols="12" md="6">
+          <div class="text-subtitle-2 font-weight-bold mb-2">Packets</div>
+          <div class="d-flex flex-wrap btn-gap">
+            <v-btn small outlined color="primary" @click="downloadHeadersPcap">
+              <v-icon left small>mdi-download</v-icon>
+              Headers only (pcap)
+            </v-btn>
+            <v-btn small outlined color="primary" @click="downloadFullPcap">
+              <v-icon left small>mdi-download</v-icon>
+              Latest slice, full payload
+            </v-btn>
+          </div>
+          <p class="text-caption text-dim mt-2 mb-0">
+            The full-payload slice is the newest one the sensor holds, whatever the range.
+          </p>
         </v-col>
       </v-row>
-
-      <MonitoringCharts :stats="stats" :live="isLive" />
-
-      <v-row class="mt-4">
-        <v-col cols="12">
-          <FlowLogTable :stats="stats" />
-        </v-col>
-      </v-row>
-    </template>
-
-    <v-row class="mt-4">
-      <v-col cols="12">
-        <LiveAnalysisPanel @analyzed="analyzedIps = $event" />
-      </v-col>
-    </v-row>
-
-    <v-row class="mt-2">
-      <v-col cols="12">
-        <ScanPanel :analyzed-ips="analyzedIps" />
-      </v-col>
-    </v-row>
-
-    <v-row class="mt-2">
-      <v-col cols="12">
-        <JammingAlertsPanel
-          ref="jamming"
-          :start-time="startTimestamp"
-          :end-time="endTimestamp"
-        />
-      </v-col>
-    </v-row>
+    </v-card>
   </v-container>
 </template>
 
 <script>
 import { io } from "socket.io-client";
+import PageHeader from "@/components/PageHeader.vue";
+import StatusStrip from "@/components/StatusStrip.vue";
+import CapturePanel from "@/components/monitoring/CapturePanel.vue";
 import FlowLogTable from "@/components/monitoring/FlowLogTable.vue";
 import JammingAlertsPanel from "@/components/monitoring/JammingAlertsPanel.vue";
 import LiveAnalysisPanel from "@/components/monitoring/LiveAnalysisPanel.vue";
@@ -195,24 +198,63 @@ function localDateTimeInput(date) {
   return new Date(date - offset).toISOString().slice(0, 16);
 }
 
+function clock(date) {
+  return date.toLocaleString([], {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+// "live" is the last hour plus flows as they arrive; the others are fixed
+// windows that end when chosen.
+const RANGES = [
+  { value: "live", label: "Live", seconds: 3600 },
+  { value: "15m", label: "15 min", seconds: 900 },
+  { value: "1h", label: "1 h", seconds: 3600 },
+  { value: "6h", label: "6 h", seconds: 6 * 3600 },
+  { value: "24h", label: "24 h", seconds: 24 * 3600 },
+  { value: "custom", label: "Custom" },
+];
+
 export default {
   name: "ContinuousMonitoring",
-  components: { FlowLogTable, JammingAlertsPanel, LiveAnalysisPanel, MonitoringCharts, ScanPanel },
+  components: {
+    CapturePanel,
+    FlowLogTable,
+    JammingAlertsPanel,
+    LiveAnalysisPanel,
+    MonitoringCharts,
+    PageHeader,
+    ScanPanel,
+    StatusStrip,
+  },
+  head() {
+    return { title: "Monitoring" };
+  },
   data() {
     return {
+      ranges: RANGES,
+      range: "live",
       startTime: localDateTimeInput(new Date(Date.now() - 3600000)),
       endTime: localDateTimeInput(new Date()),
-      isLive: true,
       loading: false,
       stats: [],
       analyzedIps: [],
       exportLimit: null,
+      // null until CapturePanel reports it
+      captureStatus: null,
+      captureError: "",
       snackbar: false,
       snackbarText: "",
       snackbarType: "info",
     };
   },
   computed: {
+    isLive() {
+      return this.range === "live";
+    },
     startTimestamp() {
       return new Date(this.startTime).getTime() / 1000;
     },
@@ -221,6 +263,14 @@ export default {
     },
     timeRangeQuery() {
       return `start_time=${this.startTimestamp}&end_time=${this.endTimestamp}`;
+    },
+    rangeText() {
+      return `${clock(new Date(this.startTime))} to ${clock(new Date(this.endTime))}`;
+    },
+    rangeCaption() {
+      if (this.isLive) return "The last hour, with new flows added as they arrive.";
+      if (this.range === "custom") return `${this.rangeText}. Change the times and choose Show.`;
+      return `${this.rangeText}. Choose the range again to bring it up to now.`;
     },
     totalBytes() {
       return this.stats.reduce(
@@ -239,6 +289,43 @@ export default {
           (parseInt(curr.resp_pkts) || 0),
         0
       );
+    },
+    totals() {
+      return [
+        { label: "Bytes", value: formatBytes(this.totalBytes) },
+        { label: "Packets", value: this.totalPackets.toLocaleString() },
+        { label: "Flow records", value: this.stats.length.toLocaleString() },
+      ];
+    },
+    capturing() {
+      const s = this.captureStatus;
+      return !!s && (s.mode === "continuous" || !!s.current);
+    },
+    // What an empty range means, from what the page knows about the sensor.
+    empty() {
+      const title = `No flows from ${this.rangeText}`;
+      if (this.captureError) {
+        return {
+          title,
+          text: "The sensor isn't answering, so it's unclear whether it is capturing. Check the sensor, then try again.",
+          showCaptures: true,
+        };
+      }
+      if (this.captureStatus && !this.capturing) {
+        return {
+          title,
+          text: "The sensor isn't capturing, so nothing new is coming in. Start a capture, or pick a longer range.",
+          showCaptures: true,
+        };
+      }
+      if (this.capturing) {
+        return {
+          title,
+          text: "The sensor is capturing. Flows are recorded when connections end, so a new capture can take a minute to show any.",
+          showCaptures: false,
+        };
+      }
+      return { title, text: "No flows were recorded in this range.", showCaptures: false };
     },
   },
   mounted() {
@@ -262,10 +349,12 @@ export default {
       }
     });
     this.socket.on("jamming_alert", (alerts) => {
-      const panel = this.$refs.jamming;
+      const panel = this.$refs.jammingPanel;
       if (this.isLive && panel && typeof panel.addAlerts === "function") {
         panel.addAlerts(alerts);
       }
+      const strip = this.$refs.status;
+      if (strip && typeof strip.refresh === "function") strip.refresh();
     });
   },
   beforeDestroy() {
@@ -278,9 +367,35 @@ export default {
       this.snackbarType = type;
       this.snackbar = true;
     },
+    onCaptureStatus(status) {
+      this.captureStatus = status;
+      this.captureError = "";
+    },
+    onCaptureError(message) {
+      this.captureError = message;
+    },
+    scrollTo(key) {
+      const el = this.$refs[key];
+      if (el && typeof el.scrollIntoView === "function") {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    },
+    // A preset range ends now; Custom keeps the times and waits for Show.
+    selectRange(value) {
+      const preset = RANGES.find((r) => r.value === value);
+      if (!preset || !preset.seconds) return;
+      const now = new Date();
+      this.startTime = localDateTimeInput(new Date(now - preset.seconds * 1000));
+      this.endTime = localDateTimeInput(now);
+      this.apply();
+    },
+    pickRange(value) {
+      this.range = value;
+      this.selectRange(value);
+    },
     apply() {
       this.fetchStatistics();
-      const panel = this.$refs.jamming;
+      const panel = this.$refs.jammingPanel;
       if (panel && typeof panel.load === "function") panel.load();
     },
     async fetchStatistics() {
@@ -308,7 +423,11 @@ export default {
     downloadAnalytics(format) {
       let path = `/v1/network/export?${this.timeRangeQuery}&format=${format}`;
       if (this.exportLimit) path += `&limit=${this.exportLimit}`;
-      return this.download(path, `network_analytics.${format}`, "Export failed");
+      return this.download(
+        path,
+        `network_analytics.${format}`,
+        "Export failed"
+      );
     },
     downloadHeadersPcap() {
       return this.download(
@@ -329,11 +448,23 @@ export default {
 </script>
 
 <style scoped>
-.dark-page-container {
+.monitoring-page {
+  max-width: 1400px;
   min-height: 100vh;
-  padding: 16px;
 }
-.status-card {
-  background: var(--status-card-bg) !important;
+.range-row {
+  gap: 8px;
+}
+.total-box {
+  border-radius: 10px;
+  background: var(--metric-box-bg);
+  border: 1px solid var(--metric-box-border);
+}
+.empty-state {
+  border-radius: 10px;
+  border: 1px dashed var(--border);
+}
+.limit-field {
+  max-width: 140px;
 }
 </style>

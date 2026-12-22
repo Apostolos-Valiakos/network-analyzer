@@ -21,8 +21,22 @@ logger = logging.getLogger(__name__)
 bp = Blueprint("history", __name__)
 
 
+def _findings_by_severity(result):
+    """{severity: count} from a stored result's security findings, or None
+    when the result has no findings report (analysed before findings existed,
+    or they failed)."""
+    if not isinstance(result, dict):
+        return None
+    findings = result.get("findings")
+    totals = findings.get("totals") if isinstance(findings, dict) else None
+    by_severity = totals.get("by_severity") if isinstance(totals, dict) else None
+    if not isinstance(by_severity, dict):
+        return None
+    return {k: v for k, v in by_severity.items() if isinstance(v, int)}
+
+
 def _pcap_to_dict(r):
-    return {
+    out = {
         "id": r.id,
         "filename": r.filename,
         "original_filename": r.original_filename,
@@ -33,6 +47,10 @@ def _pcap_to_dict(r):
         "has_result": r.analysis_result is not None,
         "username": r.uploader.username if r.uploader else None,
     }
+    by_severity = _findings_by_severity(r.analysis_result)
+    if by_severity is not None:
+        out["findings_by_severity"] = by_severity
+    return out
 
 
 def _cluster_to_dict(r):

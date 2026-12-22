@@ -5,6 +5,7 @@ import hmac
 import io
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
@@ -19,6 +20,9 @@ except ImportError:
     # Repository checkout or the R13 image: server/ is a sibling folder.
     sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "server"))
     import pcap_repair
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import capture_manager  # noqa: E402  (next to this file)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -38,8 +42,26 @@ if not SECRET_TOKEN:
     logger.error("SECRET_TOKEN is not set: every request will be refused")
 # ──────────────────────────────────────────────────────────────────────────────
 
-PCAP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "generated_pcaps")
+SENSOR_DIR = os.path.dirname(os.path.abspath(__file__))
+PCAP_DIR = os.path.join(SENSOR_DIR, "generated_pcaps")
 os.makedirs(PCAP_DIR, exist_ok=True)
+
+# Started in __main__ (tests build their own); see capture_manager.py.
+_manager = None
+
+
+def manager():
+    global _manager
+    if _manager is None:
+        _manager = capture_manager.CaptureManager(PCAP_DIR, SENSOR_DIR)
+    return _manager
+
+
+def _capture_files():
+    """Every capture file: on-demand/continuous captures, plus dumpcap ring
+    files from older sensors (continuous_capture_*.pcap)."""
+    return (glob.glob(os.path.join(PCAP_DIR, "continuous*.pcap"))
+            + glob.glob(os.path.join(PCAP_DIR, "captures", "*", "capture_*.pcap")))
 
 # dumpcap names ring files continuous_capture_00001_20261022145722.pcap (local time)
 _RING_STAMP = re.compile(r"_(\d{14})\.pcap$")
@@ -104,7 +126,7 @@ def get_pcap():
     end_time = request.args.get("end_time")
     headers_only = request.args.get("headers_only", "false").lower() == "true"
     
-    pcap_files = glob.glob(f"{PCAP_DIR}/continuous*.pcap")
+    pcap_files = _capture_files()
     if not pcap_files:
         return jsonify({"error": "No PCAPs found on sensor"}), 404
 
@@ -167,6 +189,97 @@ def get_pcap():
         
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
+
+# ── On-demand capture ─────────────────────────────────────────────────────────
+
+def _capture_error(exc):
+    return jsonify({"error": str(exc)}), exc.status
+
+
+@app.route("/capture/status", methods=["GET"])
+def capture_status():
+    return jsonify(manager().status()), 200
+
+
+@app.route("/capture/start", methods=["POST"])
+def capture_start():
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        return jsonify({"error": "The body must be a JSON object"}), 400
+    try:
+        meta = manager().start(body.get("name"), body.get("duration_seconds"))
+    except capture_manager.CaptureError as exc:
+        return _capture_error(exc)
+    return jsonify(meta), 201
+
+
+@app.route("/capture/stop", methods=["POST"])
+def capture_stop():
+    try:
+        meta = manager().stop()
+    except capture_manager.CaptureError as exc:
+        return _capture_error(exc)
+    return jsonify(meta), 200
+
+
+@app.route("/capture/list", methods=["GET"])
+def capture_list():
+    return jsonify({"captures": manager().list()}), 200
+
+
+def _stream_and_remove(path, length, work_dir):
+    """The first `length` bytes of `path`, then work_dir is removed."""
+    try:
+        yield from _read_prefix(path, length)
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+
+
+@app.route("/capture/<capture_id>/download", methods=["GET"])
+def capture_download(capture_id):
+    m = manager()
+    meta = m.get(capture_id)
+    if not meta:
+        return jsonify({"error": "Capture not found"}), 404
+    parts = m.parts(capture_id)
+    if not parts:
+        return jsonify({"error": "The capture holds no packets"}), 404
+    work_dir = tempfile.mkdtemp(prefix="capture_")
+    try:
+        if len(parts) == 1:
+            # Sent in place. If dumpcap is still writing it, only the complete
+            # records present now are sent.
+            source = parts[0]
+            length = pcap_repair.complete_length(source)
+            if length is None:
+                length = os.path.getsize(source)
+        else:
+            if meta.get("status") == "running":
+                # mergecap fails on the partial record of the file being written.
+                parts[-1] = _complete_copy(parts[-1], work_dir)
+            source = os.path.join(work_dir, "capture.pcap")
+            subprocess.run(["mergecap", "-w", source] + parts,
+                           check=True, capture_output=True, timeout=900)
+            length = os.path.getsize(source)
+    except subprocess.CalledProcessError:
+        logger.exception("Merging capture %s failed", capture_id)
+        shutil.rmtree(work_dir, ignore_errors=True)
+        return jsonify({"error": "Merging the capture's files failed"}), 500
+    except Exception:
+        logger.exception("Preparing capture %s failed", capture_id)
+        shutil.rmtree(work_dir, ignore_errors=True)
+        return jsonify({"error": "Internal server error"}), 500
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", meta.get("name") or "capture").strip("_")[:60] or "capture"
+    download_name = f"{safe}_{capture_id}.pcap"
+    return Response(
+        _stream_and_remove(source, length, work_dir),
+        mimetype="application/vnd.tcpdump.pcap",
+        headers={
+            "Content-Disposition": f"attachment; filename={download_name}",
+            "Content-Length": str(length),
+        },
+    )
+
 
 # ── Active probing (Nmap) — matches docs/Deliverable/api_profiling_probing.html ──
 
@@ -301,5 +414,18 @@ def get_nmap_results():
     return jsonify(result), 200
 
 
+def _shutdown(signum, frame):
+    # Stop dumpcap and Zeek with the server; a running capture stays marked
+    # running and resumes on the next start if its time is not over.
+    manager().shutdown()
+    sys.exit(0)
+
+
 if __name__ == "__main__":
+    m = manager()
+    logger.info("Capture mode: %s", m.mode)
+    m.recover()
+    threading.Thread(target=m.run_forever, daemon=True, name="capture-check").start()
+    signal.signal(signal.SIGTERM, _shutdown)
+    signal.signal(signal.SIGINT, _shutdown)
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "5005")))
