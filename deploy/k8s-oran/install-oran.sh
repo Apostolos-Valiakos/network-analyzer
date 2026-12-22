@@ -639,11 +639,14 @@ on this machine before it kept a record, mark them: touch $RIC_MARKER"
         || warn "bin/install exited non-zero; checking the pods"
     wait_namespace ricplt 1500
     wait_namespace ricinfra 600
-    local np proto
-    np=$(kubectl -n ricplt get svc service-ricplt-e2term-sctp-alpha -o jsonpath='{.spec.ports[0].nodePort}')
+    # The CU and DU reach e2term on this Service's ClusterIP, port 36422
+    # (10-5g/srsran-*.yaml), not on its NodePort: the NodePort rewrites their
+    # source address to the node's.
+    local port proto
+    port=$(kubectl -n ricplt get svc service-ricplt-e2term-sctp-alpha -o jsonpath='{.spec.ports[0].port}')
     proto=$(kubectl -n ricplt get svc service-ricplt-e2term-sctp-alpha -o jsonpath='{.spec.ports[0].protocol}')
-    [ "$np" = 32222 ] && [ "$proto" = SCTP ] || fail "e2term SCTP Service is $proto NodePort $np, expected SCTP 32222"
-    ok "RIC platform running; e2term on NodePort 32222/SCTP"
+    [ "$port" = 36422 ] && [ "$proto" = SCTP ] || fail "e2term SCTP Service is $proto port $port, expected SCTP 36422"
+    ok "RIC platform running; e2term Service on SCTP 36422 (ClusterIP)"
 }
 
 missing_images() {   # the images of this RAN mode that are not in containerd

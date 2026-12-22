@@ -20,8 +20,11 @@
 # can clash and drop packets: start user traffic from the UE side (the
 # guide's ping), and see the guide's troubleshooting if user data fails.
 #
-# E2: CU-CP and CU-UP each connect to the RIC's e2term through its NodePort
-# 32222 on the node IP (status.hostIP), as the user chose.
+# E2: CU-CP and CU-UP each connect to e2term's SCTP Service
+# (service-ricplt-e2term-sctp-alpha) on its ClusterIP, port 36422. Not through
+# the NodePort 32222 on the node IP: that rewrites the source address to the
+# node's, so a capture shows the node instead of the CU as the E2 node.
+# kube-proxy translates only the destination of a ClusterIP connection.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -74,7 +77,7 @@ data:
       e2sm_rc_enabled: true
       addr: ${RIC_IP}
       bind_addr: ${POD_IP}
-      port: 32222              # e2term's NodePort (ric-dep: 32222 + index)
+      port: 36422              # e2term's SCTP Service port (ClusterIP, not the NodePort)
 ---
 # Headless: the DU resolves the CU's pod IP (F1-C), the UPF answers NG-U on it.
 apiVersion: v1
@@ -141,13 +144,9 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: status.podIP
-            - name: HOST_IP
-              valueFrom:
-                fieldRef:
-                  fieldPath: status.hostIP
             # render.sh looks each name up; an IP address resolves to itself.
             - name: RESOLVE
-              value: "AMF_IP=open5gs-amf.team-5g.svc.cluster.local F1U_SVC_IP=srsran-cu-f1u.team-5g.svc.cluster.local RIC_IP=$(HOST_IP)"
+              value: "AMF_IP=open5gs-amf.team-5g.svc.cluster.local F1U_SVC_IP=srsran-cu-f1u.team-5g.svc.cluster.local RIC_IP=service-ricplt-e2term-sctp-alpha.ricplt.svc.cluster.local"
           securityContext:
             capabilities:
               add: ["SYS_NICE", "IPC_LOCK"]   # real-time thread priorities

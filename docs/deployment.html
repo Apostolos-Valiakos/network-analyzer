@@ -97,6 +97,7 @@ nano .env          <span class="c"># paste the two values and fill in the rest (
   <tr><td><code>WS_URL</code></td><td>Default address of the sensor's packet stream on the Live capture page. Built into the frontend</td><td><code>ws://&lt;sensor-ip&gt;:5002</code></td></tr>
   <tr><td><code>SENSOR_URL</code></td><td>Where the backend reaches the sensor's <code>pcap_server.py</code></td><td>default <code>http://172.18.0.1:5005</code> (the Docker host); else <code>http://&lt;sensor-ip&gt;:5005</code></td></tr>
   <tr><td><code>SNAPSHOT_ENABLED</code></td><td>Live role snapshots (feed <em>Latest roles</em> and <em>Live Analysis</em>)</td><td><code>true</code></td></tr>
+  <tr><td><code>SBI_PORTS</code></td><td>TCP ports always decoded as HTTP/2 (SBI between 5G core functions), comma-separated; empty turns it off. Needed because a capture usually starts after those connections were opened</td><td><code>7777</code> (Open5GS)</td></tr>
   <tr><td><code>APP_RULES_FILE</code></td><td>Optional JSON file of extra application rules (same format as <code>server/app_rules.json</code>; its entries win), e.g. a mounted ConfigMap. Unreadable: a warning, and the built-in rules are used</td><td>unset</td></tr>
   <tr><td><code>SNAPSHOT_INTERVAL_SECONDS</code></td><td>How often the backend takes a snapshot of the sensor's latest traffic (at least 60)</td><td><code>60</code></td></tr>
   <tr><td><code>SNAPSHOT_RETENTION_HOURS</code></td><td>How long snapshot history is kept</td><td><code>168</code> (one week)</td></tr>

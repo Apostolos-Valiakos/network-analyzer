@@ -112,6 +112,24 @@ def _apply(entry: Dict[str, Any], info: Dict[str, Any]) -> None:
     entry["k8s"] = k8s
 
 
+def with_suggested_roles(
+    roles: Dict[str, str], pcap_path: str, warnings: Optional[List[str]] = None
+) -> Dict[str, str]:
+    """{ip: role} where an Unidentified IP takes the role its Kubernetes pod
+    suggests during the capture (e.g. an Open5GS AUSF that only sent NRF
+    heartbeats). The roles themselves are not changed; this is for checks
+    such as the "SBI from a non-NF" finding. Without pod data the roles are
+    returned as they are."""
+    entries = {ip: {"role": role, "confidence": 0.0, "reasoning": ""} for ip, role in roles.items()}
+    annotate_capture(entries, pcap_path, warnings)
+    out = dict(roles)
+    for ip, entry in entries.items():
+        suggested = (entry.get("k8s") or {}).get("suggested_role")
+        if suggested and roles.get(ip) in (None, "", "Unidentified"):
+            out[ip] = suggested
+    return out
+
+
 def capture_span(pcap_path: str) -> Optional[Tuple[float, float]]:
     """(first, last) frame time of a capture, from its packet table."""
     import packet_table

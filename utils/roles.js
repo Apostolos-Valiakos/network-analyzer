@@ -21,7 +21,7 @@ const CORE = [
   // EPC
   "MME", "SGW", "PGW", "SGW_C", "SGW_U", "PGW_C", "PGW_U", "HSS", "PCRF",
 ];
-const RAN = ["gNB", "eNB", "E2_NODE", "CU", "DU", "O_CU", "O_DU", "RU"];
+const RAN = ["gNB", "gNB_CU", "gNB_DU", "eNB", "E2_NODE", "CU", "DU", "O_CU", "O_DU", "RU"];
 const RIC = ["NEAR_RT_RIC", "NON_RT_RIC", "E2T", "SMO"];
 const INFRA = ["OPEN5GS_INFRA", "INFRA_REDIS", "REDIS", "MONGODB", "WEBUI"];
 

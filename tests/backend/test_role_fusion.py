@@ -32,7 +32,8 @@ class TestHints:
         ({"labels": {"app": "open5gs-amf"}}, "AMF"),
         ({"labels": {"app.kubernetes.io/name": "open5gs", "app": "open5gs-smf"}}, "SMF"),
         ({"workload": "srsran-gnb"}, "gNB"),
-        ({"pod": "srs-cu-01"}, "gNB"),
+        ({"pod": "srs-cu-01"}, "gNB_CU"),
+        ({"pod": "srsran-du-b210-5859f77665-fdbqn"}, "gNB_DU"),
         ({"labels": {"app": "flexric-ric"}}, "NEAR_RT_RIC"),
         ({"pod": "open5gs-amf0-7f9c"}, "AMF"),
         ({"labels": {"app": "open5gs-mongodb"}}, "OPEN5GS_INFRA"),
@@ -182,3 +183,34 @@ class TestLatestRolesRoute:
         self._snapshot(app, time.time())
         row = client.get(f"{self.LATEST}?format=json", headers=admin_headers).get_json()[0]
         assert "k8s" not in row and row["confidence"] == 0.8
+
+
+class TestSuggestedRolesForFindings:
+    T = 1_789_000_000.0
+
+    @pytest.fixture(autouse=True)
+    def _db(self, app, fresh_db, monkeypatch):
+        monkeypatch.setattr(role_fusion, "capture_span", lambda path: (self.T, self.T + 30))
+        with app.app_context():
+            yield
+
+    def test_unidentified_takes_the_pods_role(self, app):
+        sight(app, "10.244.0.114", "open5gs-ausf-1", self.T, self.T + 30, "open5gs-ausf")
+        sight(app, "10.244.0.183", "open5gs-amf-1", self.T, self.T + 30, "open5gs-amf")
+        roles = {"10.244.0.114": "Unidentified", "10.244.0.183": "SMF", "10.0.0.9": "Unidentified"}
+        out = role_fusion.with_suggested_roles(roles, "x.pcap")
+        # Only Unidentified IPs change; a disagreeing pod does not override the traffic.
+        assert out == {"10.244.0.114": "AUSF", "10.244.0.183": "SMF", "10.0.0.9": "Unidentified"}
+        assert roles["10.244.0.114"] == "Unidentified"  # the input is not changed
+
+    def test_cu_and_du_pods_agree_with_the_split_roles(self, app):
+        sight(app, "10.244.0.190", "srsran-cu-6cfd", self.T, self.T + 30)
+        sight(app, "10.244.0.1", "srsran-du-b210-5859", self.T, self.T + 30)
+        entries = {"10.244.0.190": entry("gNB_CU", 0.7), "10.244.0.1": entry("E2_NODE", 0.95)}
+        role_fusion.annotate(entries, self.T, self.T + 30)
+        assert "agrees (gNB_CU)" in entries["10.244.0.190"]["reasoning"]
+        assert "agrees (gNB_DU)" in entries["10.244.0.1"]["reasoning"]
+
+    def test_without_pods_nothing_changes(self, app):
+        roles = {"10.244.0.114": "Unidentified"}
+        assert role_fusion.with_suggested_roles(roles, "x.pcap") == roles

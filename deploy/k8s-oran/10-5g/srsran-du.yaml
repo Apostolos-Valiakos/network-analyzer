@@ -64,7 +64,7 @@ data:
     e2:
       enable_du_e2: true
       addr: ${RIC_IP}
-      port: 32222              # e2term's NodePort (ric-dep: 32222 + index)
+      port: 36422              # e2term's SCTP Service port (ClusterIP, not the NodePort)
       bind_addr: ${POD_IP}
       e2sm_kpm_enabled: true
       e2sm_rc_enabled: true
@@ -123,14 +123,10 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: status.podIP
-            - name: HOST_IP
-              valueFrom:
-                fieldRef:
-                  fieldPath: status.hostIP
             # render.sh waits until each name answers: the CU and srsUE pods
             # must exist (they can start in any order).
             - name: RESOLVE
-              value: "CU_IP=srsran-cu.team-5g.svc.cluster.local UE_IP=srsue.team-5g.svc.cluster.local RIC_IP=$(HOST_IP)"
+              value: "CU_IP=srsran-cu.team-5g.svc.cluster.local UE_IP=srsue.team-5g.svc.cluster.local RIC_IP=service-ricplt-e2term-sctp-alpha.ricplt.svc.cluster.local"
           securityContext:
             capabilities:
               add: ["SYS_NICE", "IPC_LOCK"]   # real-time thread priorities

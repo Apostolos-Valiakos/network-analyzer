@@ -164,13 +164,16 @@
   <tr><th>Role</th><th>Typical evidence</th></tr>
   <tr><td><code>AMF</code></td><td>Listens for NGAP (SCTP 38412); serves the <code>namf</code> SBI API</td></tr>
   <tr><td><code>gNB</code></td><td>Connects to the AMF over NGAP; GTP-U tunnel endpoint toward the UPF</td></tr>
+  <tr><td><code>gNB_CU</code>, <code>gNB_DU</code></td><td>The two halves of a split gNB, from F1 (SCTP 38472): the side that listens is the CU, the other the DU. They replace <code>gNB</code> and <code>E2_NODE</code> for those addresses; the reasoning mentions their NGAP and E2</td></tr>
   <tr><td><code>SMF</code>, <code>UPF</code></td><td>PFCP control side and user-plane side (UDP 8805), by message direction</td></tr>
-  <tr><td>Other core functions (NRF, UDM, AUSF, PCF, SCP…)</td><td>Serve their SBI API paths over HTTP/2</td></tr>
+  <tr><td>Other core functions (NRF, UDM, AUSF, PCF…)</td><td>Serve their SBI API paths over HTTP/2</td></tr>
+  <tr><td><code>SCP</code></td><td>Receives SBI requests and passes the same API on to another function (or serves several APIs)</td></tr>
   <tr><td><code>NEAR_RT_RIC</code>, <code>E2_NODE</code>, E2 termination, RIC clients</td><td>O-RAN E2AP (SCTP 36421/36422), by which side listens</td></tr>
   <tr><td><code>UE</code></td><td>Inner address of GTP-U tunnels, or seen in RRC</td></tr>
   <tr><td>Data network / internet hosts</td><td>Talk to UEs only inside tunnels</td></tr>
   <tr><td><code>Unidentified</code></td><td>Seen, but no rule matched</td></tr>
 </table>
+<p>A core function whose only traffic in a capture is its regular check-in with the NRF often stays <code>Unidentified</code>: the check-in does not say which function it is. On Kubernetes the pod name then shows as <em>suggested …</em>, and such an address does not count as "SBI from a non-NF" in the security findings.</p>
 
 <h2 id="problems">9. When something goes wrong</h2>
 <table>
