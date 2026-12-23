@@ -10,7 +10,15 @@ import pytest
 import requests
 
 import profile_scan
-from models import ProfileScanJob, RoleSnapshot, db, utc_now
+from models import (
+    PodIpSighting,
+    ProfileScanJob,
+    RoleSnapshot,
+    ServiceIpSighting,
+    db,
+    utc_from_timestamp,
+    utc_now,
+)
 
 URL = "/v1/profile-scan"
 
@@ -112,6 +120,8 @@ class TestRequest:
         ({"source": "live", "snapshot_source": "dpi"}, "live DPI snapshots no longer exist"),
         ({"source": "live", "roles": "AMF"}, "roles"),
         ({"source": "live", "ips": ["10.0.0.1", "not-an-ip"]}, "not an IP"),
+        ({"source": "live", "profile": "custom"}, "profile"),
+        ({"source": "live", "include_k8s": "yes"}, "include_k8s"),
     ])
     def test_bad_bodies(self, body, message):
         with pytest.raises(profile_scan.BadRequest, match=message):
@@ -119,7 +129,10 @@ class TestRequest:
 
     def test_defaults(self):
         assert profile_scan.parse_request({"source": "live"}) == {
-            "source": "live", "profile": "deep", "roles": None, "ips": None}
+            "source": "live", "profile": "deep", "include_k8s": True, "roles": None, "ips": None}
+
+    def test_5g_profile(self):
+        assert profile_scan.parse_request({"source": "live", "profile": "5g"})["profile"] == "5g"
 
     def test_requires_auth(self, client):
         assert client.post(URL, json={"source": "live"}).status_code == 401
@@ -254,7 +267,7 @@ class TestResults:
         lines = res.get_data(as_text=True).strip().splitlines()
         assert lines[0] == ",".join(profile_scan.CSV_COLUMNS)
         assert len(lines) == 5
-        amf = [l for l in lines if l.startswith("10.244.0.31,")][0]
+        amf = [l for l in lines if l.startswith("roles,10.244.0.31,")][0]
         assert "7777/tcp http (nginx 1.24); 22/tcp ssh" in amf
         assert "CVE-2023-44487" in amf and ",yes,up," in amf
 
@@ -308,3 +321,146 @@ class TestOneScanAtATime:
         res = client.post("/v1/scan/start", json={"target": "10.0.0.1"}, headers=admin_headers)
         profile_scan._active.discard("running-job")
         assert res.status_code == 409
+
+
+# ── Kubernetes pods and Services not in the traffic ──────────────────────────
+
+
+def sightings(app, pods=(), services=(), age=60):
+    """pods: (ip, namespace, pod); services: (ip, namespace, service); last
+    seen `age` seconds ago."""
+    seen = utc_from_timestamp(time.time() - age)
+    with app.app_context():
+        for ip, ns, pod in pods:
+            db.session.add(PodIpSighting(ip=ip, namespace=ns, pod=pod, workload="amf",
+                                         workload_kind="Deployment", source="k8s-api",
+                                         first_seen=seen, last_seen=seen))
+        for ip, ns, svc in services:
+            db.session.add(ServiceIpSighting(ip=ip, namespace=ns, service=svc,
+                                             first_seen=seen, last_seen=seen))
+        db.session.commit()
+
+
+class TestKubernetesTargets:
+    def test_pods_and_services_not_in_the_traffic_are_scanned(self, client, app, admin_headers,
+                                                             sensor):
+        live_roles(app, ROLES)
+        sightings(app,
+                  pods=[("10.244.0.31", "team-5g", "amf-1"),        # in the traffic: not added
+                        ("10.244.0.50", "team-5g", "smf-1"),
+                        ("fd00::9", "team-5g", "v6-pod")],          # IPv6: not added
+                  services=[("10.96.0.10", "kube-system", "kube-dns")])
+        sensor.results = NMAP_RESULTS[:1] + [
+            {"host": "10.96.0.10", "hostname": None, "state": "up",
+             "ports": [{"port": 53, "protocol": "tcp", "state": "open", "service": "domain",
+                        "version": "", "cves": []}]}]
+        job = run(client, admin_headers, {"source": "live", "roles": ["AMF"]})
+        assert job["status"] == "completed", job
+        assert job["targets"] == ["10.96.0.10", "10.244.0.31", "10.244.0.50"]
+        start = [c for c in sensor.calls if c[0] == "POST"][0]
+        assert start[2] == {"profile": "deep", "targets": ["10.244.0.31", "10.244.0.50"],
+                            "connect_targets": ["10.96.0.10"]}
+        kube = job["result"]["kubernetes"]
+        assert [(k["ip"], k["kind"], k["namespace"], k["name"]) for k in kube] == [
+            ("10.96.0.10", "service", "kube-system", "kube-dns"),
+            ("10.244.0.50", "pod", "team-5g", "smf-1")]
+        assert kube[1]["workload"] == "amf" and kube[1]["scan"]["state"] == "no response"
+        assert kube[0]["scan"]["ports"][0]["port"] == 53
+        assert job["result"]["summary"]["kubernetes"] == {
+            "scanned": 2, "responding": 1, "open_ports": 1, "cves": 0}
+        assert job["result"]["summary"]["scanned"] == 1
+        assert "warnings" not in job
+
+    def test_old_sightings_are_not_added(self, client, app, admin_headers, sensor, monkeypatch):
+        monkeypatch.setenv("PROFILE_SCAN_K8S_MINUTES", "1")
+        live_roles(app, ROLES)
+        sightings(app, pods=[("10.244.0.50", "team-5g", "smf-1")], age=600)
+        job = run(client, admin_headers, {"source": "live"})
+        assert "kubernetes" not in job["result"]
+        assert "kubernetes" not in job["result"]["summary"]
+
+    def test_include_k8s_false(self, client, app, admin_headers, sensor):
+        live_roles(app, ROLES)
+        sightings(app, pods=[("10.244.0.50", "team-5g", "smf-1")])
+        job = run(client, admin_headers, {"source": "live", "include_k8s": False})
+        assert job["targets"] == ["8.8.8.8", "10.45.0.2", "10.244.0.31"]
+        assert "kubernetes" not in job["result"]
+
+    def test_only_kubernetes_targets(self, client, app, admin_headers, sensor):
+        live_roles(app, {"10.244.0.99": "Unidentified"})
+        sightings(app, services=[("10.96.0.10", "kube-system", "kube-dns")])
+        job = run(client, admin_headers, {"source": "live"})
+        assert job["status"] == "completed"
+        start = [c for c in sensor.calls if c[0] == "POST"][0]
+        assert start[2] == {"profile": "deep", "connect_targets": ["10.96.0.10"]}
+
+    def test_the_limit_counts_kubernetes_targets(self, client, app, admin_headers, sensor,
+                                                 monkeypatch):
+        monkeypatch.setenv("PROFILE_SCAN_MAX_TARGETS", "3")
+        live_roles(app, ROLES)
+        sightings(app, pods=[("10.244.0.50", "team-5g", "smf-1")])
+        job = run(client, admin_headers, {"source": "live"})
+        assert job["status"] == "failed"
+        assert "4 IPs to scan (3 with a role, 1 Kubernetes pods/Services)" in job["error"]
+
+    def test_capture_window(self, client, app, admin_headers, pcap_in_db, sensor, monkeypatch):
+        report = {"status": "success", "ip_role_details": {
+            "10.244.0.31": {"role": "AMF", "confidence": 0.95, "reasoning": "NGAP"}}}
+        monkeypatch.setattr(profile_scan, "run_ip_role_pipeline", MagicMock(return_value=report))
+        now = time.time()
+        monkeypatch.setattr(profile_scan.role_fusion, "capture_span",
+                            lambda path: (now - 7200, now - 3600))
+        monkeypatch.setattr(profile_scan.role_fusion, "annotate_capture",
+                            lambda details, path, warnings: details)
+        sightings(app, pods=[("10.244.0.60", "team-5g", "old-pod")], age=5400)
+        sightings(app, pods=[("10.244.0.50", "team-5g", "new-pod")], age=60)
+        job = run(client, admin_headers, {"source": "pcap",
+                                          "pcap_file_path": pcap_in_db["filename"]})
+        assert [k["name"] for k in job["result"]["kubernetes"]] == ["old-pod"]
+
+    def test_unreadable_capture_span_is_a_warning(self, client, app, admin_headers, pcap_in_db,
+                                                  sensor, monkeypatch):
+        report = {"status": "success", "ip_role_details": {
+            "10.244.0.31": {"role": "AMF", "confidence": 0.95, "reasoning": "NGAP"}}}
+        monkeypatch.setattr(profile_scan, "run_ip_role_pipeline", MagicMock(return_value=report))
+        monkeypatch.setattr(profile_scan.role_fusion, "annotate_capture",
+                            lambda details, path, warnings: details)
+
+        def broken(path):
+            raise OSError("gone")
+        monkeypatch.setattr(profile_scan.role_fusion, "capture_span", broken)
+        sightings(app, pods=[("10.244.0.50", "team-5g", "smf-1")])
+        job = run(client, admin_headers, {"source": "pcap",
+                                          "pcap_file_path": pcap_in_db["filename"]})
+        assert job["status"] == "completed"
+        assert any("Kubernetes pods and Services were not added" in w for w in job["warnings"])
+
+    def test_udp_skipped_for_services_is_a_warning(self, client, app, admin_headers, monkeypatch):
+        class Fake(FakeSensor):
+            def __call__(self, *args, **kwargs):
+                r = super().__call__(*args, **kwargs)
+                body = r.json.return_value
+                if body.get("status") == "completed":
+                    body["message"] = ("Scan completed successfully. Service addresses were "
+                                       "not scanned for UDP/SCTP (TCP connect scan only).")
+                return r
+        monkeypatch.setattr(profile_scan.requests, "request", Fake())
+        monkeypatch.setenv("PROFILE_SCAN_POLL_SECONDS", "0")
+        live_roles(app, ROLES)
+        sightings(app, services=[("10.96.0.10", "kube-system", "kube-dns")])
+        job = run(client, admin_headers, {"source": "live", "profile": "5g"})
+        assert any("scanned for TCP only" in w for w in job["warnings"])
+
+    def test_csv_has_the_kubernetes_rows_after_the_roles(self, client, app, admin_headers, sensor):
+        live_roles(app, ROLES)
+        sightings(app, services=[("10.96.0.10", "kube-system", "kube-dns")])
+        sensor.results = NMAP_RESULTS + [
+            {"host": "10.96.0.10", "hostname": None, "state": "up",
+             "ports": [{"port": 53, "protocol": "udp", "state": "open|filtered",
+                        "service": "domain", "version": "", "cves": []}]}]
+        job = run(client, admin_headers, {"source": "live"})
+        lines = client.get(f"{URL}/{job['job_id']}?format=csv",
+                           headers=admin_headers).get_data(as_text=True).strip().splitlines()
+        assert lines[-1] == ("kubernetes,10.96.0.10,,,yes,up,,53/udp domain [open|filtered],,"
+                             "service,kube-system,kube-dns,")
+        assert all(l.startswith("roles,") for l in lines[1:-1])

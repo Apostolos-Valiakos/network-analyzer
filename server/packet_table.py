@@ -8,11 +8,19 @@ extracts the union of their fields into `<pcap>.packets.tsv`, and each module
 reads the columns it needs.
 
 Every occurrence of a field is kept, comma-joined: ip.src is "outer,inner" on a
-GTP-U frame. The cache header records the capture's size and modification time
-and the field list, so a replaced capture or a changed field list re-extracts.
+GTP-U frame. The cache header records the capture's size and modification time,
+the field list and the SBI ports, so a replaced capture or a changed field list
+or port list re-extracts.
+
+SBI (HTTP/2 between 5G core functions) runs on long-lived connections. A
+capture that starts after they were opened has no HTTP/2 connection preface,
+and tshark then shows the traffic as plain TCP data. The TCP ports in
+SBI_PORTS (default 7777, Open5GS's SBI port; comma-separated, empty = none)
+are therefore always decoded as HTTP/2 (tshark -d tcp.port==<port>,http2).
 """
 import logging
 import os
+import re
 from typing import Dict, Iterator, List, NamedTuple, Optional, Sequence, Tuple
 
 import pcap_repair
@@ -56,6 +64,7 @@ FIELDS = [
     "pfcp.node_id_ipv4",
     "pfcp.node_id_fqdn",
     "json.path_with_value",
+    "f1ap.procedureCode",
     "e212.imsi",
     "e212.mcc",
     "e212.mnc",
@@ -100,16 +109,43 @@ class TsharkFailed(RuntimeError):
     """tshark could not read the capture at all."""
 
 
+_PORT = re.compile(r"^\d{1,5}$")
+
+
+def sbi_ports() -> List[str]:
+    """TCP ports always decoded as HTTP/2, from SBI_PORTS (read on every
+    call). Entries that are not port numbers are skipped with a warning."""
+    ports = []
+    for item in os.getenv("SBI_PORTS", "7777").split(","):
+        item = item.strip()
+        if not item:
+            continue
+        if _PORT.match(item) and 1 <= int(item) <= 65535:
+            if item not in ports:
+                ports.append(item)
+        else:
+            logger.warning("SBI_PORTS: %r is not a TCP port, ignored", item)
+    return ports
+
+
+def decode_options() -> List[str]:
+    """tshark read options: no name resolution, SBI ports as HTTP/2."""
+    options = ["-n"]
+    for port in sbi_ports():
+        options += ["-d", f"tcp.port=={port},http2"]
+    return options
+
+
 def _cache_header(pcap: str) -> str:
     st = os.stat(pcap)
-    return f"#{st.st_size}\t{st.st_mtime_ns}\t{','.join(FIELDS)}"
+    return f"#{st.st_size}\t{st.st_mtime_ns}\t{','.join(FIELDS)}\tsbi={','.join(sbi_ports())}"
 
 
 def _extract(pcap: str) -> str:
     cmd = tshark.fields_command(
         pcap,
         FIELDS,
-        read_options=["-n"],
+        read_options=decode_options(),
         extra=["-E", "separator=/t", "-E", "occurrence=a", "-E", "aggregator=,"],
     )
     result = tshark.run(cmd, timeout=_TIMEOUT)

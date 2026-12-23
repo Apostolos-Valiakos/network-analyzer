@@ -122,6 +122,25 @@ class TestStartScan:
         assert res.status_code == 202
         assert res.get_json()["task_id"] == "abc123"
 
+    def test_start_scan_forwards_custom_options(self, client, admin_headers):
+        mock_resp = MagicMock(status_code=202)
+        mock_resp.json.return_value = {"status": "accepted"}
+        body = {"target": "10.0.0.1", "profile": "custom", "ports": "22,7777,30000-32767",
+                "scan_type": "tcp-connect", "skip_discovery": True, "version_detection": False}
+        with patch("blueprints.monitoring.requests.post", return_value=mock_resp) as post:
+            res = client.post("/v1/scan/start", data=json.dumps(body), headers=admin_headers)
+        assert res.status_code == 202
+        assert post.call_args.kwargs["json"] == body
+
+    @pytest.mark.parametrize("ports", ["22;ls", "22 80", 22, "U:53"])
+    def test_start_scan_bad_ports_returns_400(self, client, admin_headers, ports):
+        with patch("blueprints.monitoring.requests.post") as post:
+            res = client.post("/v1/scan/start", headers=admin_headers, data=json.dumps(
+                {"target": "10.0.0.1", "profile": "custom", "ports": ports}))
+        assert res.status_code == 400
+        assert "ports" in res.get_json()["error"]
+        post.assert_not_called()
+
     def test_start_scan_empty_body_allowed(self, client, admin_headers):
         mock_resp = MagicMock()
         mock_resp.json.return_value = {"status": "queued"}

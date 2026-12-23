@@ -10,7 +10,7 @@ import { findingsSummary, formatWhen, recentAnalyses } from '~/utils/overview'
 describe('rolePlane', () => {
   it.each([
     ['AMF', 'core'], ['SMF', 'core'], ['PFCP_NODE', 'core'], ['SGW', 'core'],
-    ['gNB', 'ran'], ['eNB', 'ran'], ['E2_NODE', 'ran'],
+    ['gNB', 'ran'], ['gNB_CU', 'ran'], ['gNB_DU', 'ran'], ['eNB', 'ran'], ['E2_NODE', 'ran'],
     ['NEAR_RT_RIC', 'ric'], ['E2T', 'ric'],
     ['UE', 'ue'], ['External/DN', 'dn'],
     ['OPEN5GS_INFRA', 'infra'], ['INFRA_REDIS', 'infra'],

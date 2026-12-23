@@ -6,6 +6,7 @@
 import { shallowMount } from '@vue/test-utils'
 import AnalyzePage from '~/pages/analyze.vue'
 import ProfileScanDialog from '~/components/analyze/ProfileScanDialog.vue'
+import KubernetesScanTable from '~/components/analyze/KubernetesScanTable.vue'
 import UeSessionsTable from '~/components/analyze/UeSessionsTable.vue'
 import SignallingSection from '~/components/analyze/SignallingSection.vue'
 import ApplicationsSection from '~/components/analyze/ApplicationsSection.vue'
@@ -254,7 +255,7 @@ describe('ProfileScanDialog', () => {
     await wrapper.vm.start()
     const body = JSON.parse(json.mock.calls[0][1].body)
     expect(body).toEqual({ source: 'pcap', pcap_file_path: '20261127_latest_full.pcap',
-                           profile: 'fast', roles: ['AMF'] })
+                           profile: 'fast', roles: ['AMF'], include_k8s: true })
     expect(wrapper.vm.running).toBe(true)
     jest.advanceTimersByTime(1000)
     await flush()
@@ -276,6 +277,18 @@ describe('ProfileScanDialog', () => {
     await flush()
     expect(wrapper.vm.statusText).toBe('The sensor is already running a scan')
     expect(wrapper.vm.running).toBe(false)
+    wrapper.destroy()
+  })
+
+  test('the Kubernetes pods and Services can be left out, and 5g is offered', async () => {
+    const json = jest.fn().mockResolvedValueOnce({ job_id: 'j3', status: 'pending' })
+    const wrapper = mountDialog(json)
+    expect(wrapper.vm.profiles.map((p) => p.value)).toContain('5g')
+    await wrapper.setData({ includeK8s: false, profile: '5g' })
+    await wrapper.vm.start()
+    const body = JSON.parse(json.mock.calls[0][1].body)
+    expect(body.include_k8s).toBe(false)
+    expect(body.profile).toBe('5g')
     wrapper.destroy()
   })
 
@@ -452,5 +465,29 @@ describe('Analyze page', () => {
     wrapper.vm.onScanCompleted(SCAN_JOB)
     expect(Object.keys(wrapper.vm.scanResults)).toEqual(['10.16.0.82', '10.16.0.83'])
     expect(JSON.parse(localStorage.getItem('analyze:latest')).scanJob.job_id).toBe('abcdef12-0000')
+  })
+})
+
+describe('KubernetesScanTable', () => {
+  test('one row per pod or Service with its ports and CVEs', () => {
+    const wrapper = shallowMount(KubernetesScanTable, {
+      propsData: {
+        items: [
+          { ip: '10.96.0.10', kind: 'service', namespace: 'kube-system', name: 'kube-dns',
+            scan: { state: 'up', hostname: null,
+                    ports: [{ port: 53, protocol: 'tcp', state: 'open', service: 'domain', cves: ['CVE-2024-1'] }] } },
+          { ip: '10.244.0.50', kind: 'pod', namespace: 'team-5g', name: 'smf-1', workload: 'smf',
+            workload_kind: 'Deployment', scan: { state: 'no response', hostname: null, ports: [] } },
+        ],
+      },
+    })
+    const rows = wrapper.vm.rows
+    expect(rows.map((r) => [r.ip, r.kind, r.state])).toEqual([
+      ['10.96.0.10', 'service', 'up'], ['10.244.0.50', 'pod', 'no response']])
+    expect(rows[0].cves).toEqual(['CVE-2024-1'])
+    expect(rows[1].workload).toBe('smf')
+    expect(wrapper.vm.portLabel({ port: 2152, protocol: 'udp', state: 'open|filtered', service: 'gtp-u' }))
+      .toBe('2152/udp gtp-u (open|filtered)')
+    expect(wrapper.vm.portLabel(rows[0].ports[0])).toBe('53/tcp domain')
   })
 })

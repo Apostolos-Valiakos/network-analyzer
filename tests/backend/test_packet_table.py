@@ -221,3 +221,42 @@ def test_loading_trims_a_zero_tail_from_the_stored_file(capture_copy):
     # The cache describes the trimmed file, so the next load is a cache hit.
     with open(path + packet_table.CACHE_SUFFIX, encoding="utf-8") as f:
         assert f.readline().rstrip("\n") == packet_table._cache_header(path)
+
+
+# ── SBI ports decoded as HTTP/2 ──────────────────────────────────────────────
+
+
+class TestSbiPorts:
+    def test_default_is_open5gs_port(self, monkeypatch):
+        monkeypatch.delenv("SBI_PORTS", raising=False)
+        assert packet_table.sbi_ports() == ["7777"]
+        assert packet_table.decode_options() == ["-n", "-d", "tcp.port==7777,http2"]
+
+    def test_list_empty_and_bad_entries(self, monkeypatch, caplog):
+        monkeypatch.setenv("SBI_PORTS", " 7777, 8080,7777,abc,70000,")
+        assert packet_table.sbi_ports() == ["7777", "8080"]
+        assert "'abc' is not a TCP port" in caplog.text
+        monkeypatch.setenv("SBI_PORTS", "")
+        assert packet_table.decode_options() == ["-n"]
+
+    def test_the_ports_are_in_the_cache_header(self, monkeypatch, tmp_path):
+        path = tmp_path / "x.pcap"
+        path.write_bytes(b"x")
+        monkeypatch.setenv("SBI_PORTS", "7777")
+        first = packet_table._cache_header(str(path))
+        monkeypatch.setenv("SBI_PORTS", "7777,8080")
+        assert packet_table._cache_header(str(path)) != first
+        assert first.endswith("\tsbi=7777")
+
+    def test_the_options_reach_tshark(self, monkeypatch, tmp_path):
+        seen = {}
+
+        def fake_run(cmd, timeout=None):
+            seen["cmd"] = cmd
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        monkeypatch.setattr(packet_table.tshark, "run", fake_run)
+        monkeypatch.setattr(packet_table.tshark, "tshark_path", lambda: "tshark")
+        monkeypatch.setenv("SBI_PORTS", "7777")
+        packet_table._extract(str(tmp_path / "x.pcap"))
+        cmd = seen["cmd"]
+        assert cmd[cmd.index("-d") + 1] == "tcp.port==7777,http2"

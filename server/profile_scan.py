@@ -10,13 +10,21 @@ profile_scan_jobs, so its result survives a restart:
      as GET /v1/network/roles/latest serves it). Kubernetes pods are added
      when known (role_fusion).
   2. targets: every IPv4 address whose role is not "Unidentified",
-     optionally narrowed to the request's "roles" and/or "ips".
+     optionally narrowed to the request's "roles" and/or "ips". With
+     "include_k8s" (default true), also the Kubernetes pods and Services the
+     backend knows (Hubble / Kubernetes API sightings) that are not in the
+     traffic: seen during the capture, or for "live" in the last
+     PROFILE_SCAN_K8S_MINUTES (10). Service ClusterIPs go to the sensor as
+     connect_targets (nmap -sT -Pn). All targets together are capped by
+     PROFILE_SCAN_MAX_TARGETS.
   3. scanning: the sensor runs Nmap (/run-nmap-async, profile "deep" =
-     nmap -sV by default) and the job polls /get-nmap-results until it ends.
+     nmap -sV by default; nmap_plan.py on the sensor) and the job polls
+     /get-nmap-results until it ends.
   4. the unified result: one entry per profiled IP with its role, confidence,
-     reasoning, pod, and, for scanned IPs, the host state and open ports.
+     reasoning, pod, and, for scanned IPs, the host state and open ports;
+     "kubernetes" lists the pods and Services added in step 2.
 GET /v1/profile-scan/<id> returns the job as JSON, or the result as CSV (one
-row per IP).
+row per IP, the Kubernetes ones after the roles, column "section").
 
 The sensor runs one scan at a time and keeps only the last result, so a job
 is refused while another is running, /v1/scan/start is refused while a job
@@ -32,15 +40,24 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
+import k8s_identity
 import role_fusion
 import settings
-from models import ProfileScanJob, RoleSnapshot, db, utc_now
+from models import (
+    PodIpSighting,
+    ProfileScanJob,
+    RoleSnapshot,
+    ServiceIpSighting,
+    db,
+    utc_from_timestamp,
+    utc_now,
+)
 from Preprocess import run_ip_role_pipeline
 
 logger = logging.getLogger(__name__)
 
 SOURCES = ("pcap", "live")
-PROFILES = ("fast", "deep", "vuln")
+PROFILES = ("fast", "deep", "vuln", "5g")
 SKIPPED_ROLES = {"Unidentified"}
 RUNNING = ("pending", "profiling", "scanning")
 _MAX_FILTER_ITEMS = 1024
@@ -62,8 +79,12 @@ def poll_seconds() -> float:
 
 
 def scan_timeout_seconds() -> float:
-    # The sensor gives Nmap up to 20 minutes; wait a little longer.
-    return float(os.getenv("PROFILE_SCAN_TIMEOUT_SECONDS", "1500"))
+    # The sensor gives Nmap up to SCAN_TIMEOUT_MINUTES (60); wait a little longer.
+    return float(os.getenv("PROFILE_SCAN_TIMEOUT_SECONDS", "3900"))
+
+
+def k8s_minutes() -> float:
+    return float(os.getenv("PROFILE_SCAN_K8S_MINUTES", "10"))
 
 
 def max_targets() -> int:
@@ -91,8 +112,11 @@ def parse_request(body: Any) -> Dict[str, Any]:
         raise BadRequest('source must be "pcap" or "live"')
     profile = body.get("profile", "deep")
     if profile not in PROFILES:
-        raise BadRequest("profile must be fast, deep or vuln")
-    params = {"source": source, "profile": profile}
+        raise BadRequest("profile must be fast, deep, vuln or 5g")
+    include_k8s = body.get("include_k8s", True)
+    if not isinstance(include_k8s, bool):
+        raise BadRequest("include_k8s must be true or false")
+    params = {"source": source, "profile": profile, "include_k8s": include_k8s}
     if source == "pcap":
         path = body.get("pcap_file_path")
         if not isinstance(path, str) or not path:
@@ -185,20 +209,29 @@ def run_job(app, job_id: str, pcap_path: Optional[str]) -> None:
             _set(job, status="profiling")
             details, roles_from = _profile(params, pcap_path, warnings)
             targets = _targets(details, params, warnings)
-            if len(targets) > max_targets():
+            k8s = []
+            if params.get("include_k8s", True) and k8s_identity.has_data():
+                k8s = k8s_targets(details, _k8s_window(params, pcap_path, roles_from, warnings))
+            total = len(targets) + len(k8s)
+            if total > max_targets():
                 raise JobFailed(
-                    f"{len(targets)} IPs have a role, more than the limit of {max_targets()}; "
-                    "narrow the job with \"roles\" or \"ips\"."
+                    f"{total} IPs to scan ({len(targets)} with a role, {len(k8s)} Kubernetes "
+                    f"pods/Services), more than the limit of {max_targets()}; narrow the job "
+                    "with \"roles\" or \"ips\", or leave out the Kubernetes ones."
                 )
+            pods = [k["ip"] for k in k8s if k["kind"] == "pod"]
+            services = [k["ip"] for k in k8s if k["kind"] == "service"]
             scan_results: List[Dict[str, Any]] = []
-            if targets:
-                _set(job, status="scanning", targets=targets)
-                scan_results = _scan(targets, job.profile, warnings)
+            all_targets = sorted(targets + pods + services, key=_ip_key)
+            if all_targets:
+                _set(job, status="scanning", targets=all_targets)
+                scan_results = _scan(sorted(targets + pods, key=_ip_key), services,
+                                     job.profile, warnings)
             else:
                 warnings.append("No IP has a role to scan; the result has the profiling only.")
-            result = unify(details, scan_results, targets)
+            result = unify(details, scan_results, targets, k8s)
             result["roles_from"] = roles_from
-            _set(job, status="completed", targets=targets, result=result,
+            _set(job, status="completed", targets=all_targets, result=result,
                  warnings=warnings or None)
         except JobFailed as exc:
             db.session.rollback()
@@ -284,6 +317,58 @@ def _targets(details, params, warnings) -> List[str]:
     return sorted(targets, key=_ip_key)
 
 
+def _k8s_window(params, pcap_path, roles_from, warnings) -> Optional[Tuple[float, float]]:
+    """The time span whose pod/Service sightings count: the capture's own, or
+    for "live" the last PROFILE_SCAN_K8S_MINUTES."""
+    if params["source"] == "pcap":
+        try:
+            return role_fusion.capture_span(pcap_path)
+        except Exception:
+            logger.exception("Could not read the capture's time span for the Kubernetes targets")
+            warnings.append("Kubernetes pods and Services were not added: the capture's time span "
+                            "could not be read.")
+            return None
+    now = time.time()
+    return now - k8s_minutes() * 60, now
+
+
+def k8s_targets(details, window) -> List[Dict[str, Any]]:
+    """IPv4 pods and Services seen in the window whose IP is not in the
+    profiled traffic: [{ip, kind, namespace, name, workload?, workload_kind?}],
+    the newest sighting per IP."""
+    if window is None:
+        return []
+    lo, hi = utc_from_timestamp(window[0]), utc_from_timestamp(window[1])
+    found: Dict[str, Tuple[Any, Dict[str, Any]]] = {}
+
+    def add(ip, last_seen, entry):
+        if ip in details:
+            return
+        try:
+            if ipaddress.ip_address(ip).version != 4:
+                return
+        except ValueError:
+            return
+        if ip not in found or last_seen > found[ip][0]:
+            found[ip] = (last_seen, entry)
+
+    for row in PodIpSighting.query.filter(
+        PodIpSighting.last_seen >= lo, PodIpSighting.first_seen <= hi
+    ).all():
+        entry = {"ip": row.ip, "kind": "pod", "namespace": row.namespace, "name": row.pod}
+        if row.workload:
+            entry["workload"] = row.workload
+        if row.workload_kind:
+            entry["workload_kind"] = row.workload_kind
+        add(row.ip, row.last_seen, entry)
+    for row in ServiceIpSighting.query.filter(
+        ServiceIpSighting.last_seen >= lo, ServiceIpSighting.first_seen <= hi
+    ).all():
+        add(row.ip, row.last_seen,
+            {"ip": row.ip, "kind": "service", "namespace": row.namespace, "name": row.service})
+    return [found[ip][1] for ip in sorted(found, key=_ip_key)]
+
+
 # ── 3. Scanning ───────────────────────────────────────────────────────────────
 
 
@@ -296,11 +381,19 @@ def _sensor(method, path, **kwargs):
         raise JobFailed("Could not reach the sensor to run the scan.") from exc
 
 
-def _scan(targets: List[str], profile: str, warnings: List[str]) -> List[Dict[str, Any]]:
+def _scan(targets: List[str], services: List[str], profile: str,
+          warnings: List[str]) -> List[Dict[str, Any]]:
+    """targets: scanned as the profile says; services: ClusterIPs, which the
+    sensor scans with a TCP connect scan (-sT -Pn)."""
     state = _sensor("GET", "/get-nmap-results")
     if state.status_code == 200 and (state.json() or {}).get("status") == "running":
         raise JobFailed("The sensor is already running a scan; start the job again when it has finished.")
-    started = _sensor("POST", "/run-nmap-async", json={"targets": targets, "profile": profile})
+    body: Dict[str, Any] = {"profile": profile}
+    if targets:
+        body["targets"] = targets
+    if services:
+        body["connect_targets"] = services
+    started = _sensor("POST", "/run-nmap-async", json=body)
     if started.status_code != 202:
         try:
             message = started.json().get("message")
@@ -323,7 +416,11 @@ def _scan(targets: List[str], profile: str, warnings: List[str]) -> List[Dict[st
             raise JobFailed("The scan did not finish in time.")
 
     results = data.get("results") or []
-    extra = {h.get("host") for h in results} - set(targets)
+    message = data.get("message") or ""
+    if "not scanned for UDP/SCTP" in message:
+        warnings.append("Kubernetes Service addresses were scanned for TCP only (connect scan); "
+                        "UDP and SCTP to a Service address are skipped.")
+    extra = {h.get("host") for h in results} - set(targets) - set(services)
     if extra:
         warnings.append("The sensor's results include hosts this job did not ask for; "
                         "another scan may have run at the same time.")
@@ -338,7 +435,15 @@ def _scan(targets: List[str], profile: str, warnings: List[str]) -> List[Dict[st
 # ── 4. Unified result ────────────────────────────────────────────────────────
 
 
-def unify(details, scan_results, targets) -> Dict[str, Any]:
+def _scan_entry(host) -> Dict[str, Any]:
+    return {
+        "state": host.get("state") if host else "no response",
+        "hostname": host.get("hostname") if host else None,
+        "ports": host.get("ports", []) if host else [],
+    }
+
+
+def unify(details, scan_results, targets, k8s=None) -> Dict[str, Any]:
     hosts = {h.get("host"): h for h in scan_results}
     scanned = set(targets)
     entries = []
@@ -349,16 +454,11 @@ def unify(details, scan_results, targets) -> Dict[str, Any]:
         if d.get("k8s"):
             entry["k8s"] = d["k8s"]
         if ip in scanned:
-            host = hosts.get(ip)
-            entry["scan"] = {
-                "state": host.get("state") if host else "no response",
-                "hostname": host.get("hostname") if host else None,
-                "ports": host.get("ports", []) if host else [],
-            }
+            entry["scan"] = _scan_entry(hosts.get(ip))
         entries.append(entry)
     scanned_entries = [e for e in entries if e["scanned"]]
     ports = [p for e in scanned_entries for p in e["scan"]["ports"]]
-    return {
+    result = {
         "hosts": entries,
         "summary": {
             "profiled": len(entries),
@@ -368,6 +468,17 @@ def unify(details, scan_results, targets) -> Dict[str, Any]:
             "cves": len({c for p in ports for c in p.get("cves", [])}),
         },
     }
+    if k8s:
+        kube = [dict(k, scan=_scan_entry(hosts.get(k["ip"]))) for k in k8s]
+        kube_ports = [p for k in kube for p in k["scan"]["ports"]]
+        result["kubernetes"] = kube
+        result["summary"]["kubernetes"] = {
+            "scanned": len(kube),
+            "responding": sum(1 for k in kube if k["scan"]["state"] == "up"),
+            "open_ports": len(kube_ports),
+            "cves": len({c for p in kube_ports for c in p.get("cves", [])}),
+        }
+    return result
 
 
 def job_json(job: ProfileScanJob) -> Dict[str, Any]:
@@ -393,32 +504,59 @@ def job_json(job: ProfileScanJob) -> Dict[str, Any]:
     return out
 
 
-CSV_COLUMNS = ("ip", "role", "confidence", "scanned", "host_state", "hostname",
-               "open_ports", "cves", "k8s_namespace", "k8s_pod", "reasoning")
+CSV_COLUMNS = ("section", "ip", "role", "confidence", "scanned", "host_state", "hostname",
+               "open_ports", "cves", "k8s_kind", "k8s_namespace", "k8s_pod", "reasoning")
+
+
+def _port_text(p) -> str:
+    text = f"{p.get('port')}/{p.get('protocol')} {p.get('service') or ''}".strip()
+    if p.get("version"):
+        text += f" ({p['version']})"
+    if p.get("state") and p["state"] != "open":
+        text += f" [{p['state']}]"
+    return text
+
+
+def _scan_columns(scan) -> Dict[str, Any]:
+    ports = scan.get("ports") or []
+    return {
+        "host_state": scan.get("state", ""),
+        "hostname": scan.get("hostname") or "",
+        "open_ports": "; ".join(_port_text(p) for p in ports),
+        "cves": "; ".join(sorted({c for p in ports for c in p.get("cves", [])})),
+    }
 
 
 def csv_rows(result: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """One row per IP; open ports as "22/tcp ssh (OpenSSH 8.9); ..."."""
+    """One row per IP; open ports as "22/tcp ssh (OpenSSH 8.9); ...". The
+    Kubernetes pods and Services not in the traffic follow the role rows."""
     rows = []
     for e in result.get("hosts", []):
-        scan = e.get("scan") or {}
-        ports = scan.get("ports") or []
         k8s = e.get("k8s") or {}
+        kind = "pod" if k8s.get("pod") else ("service" if k8s.get("service") else "")
         rows.append({
+            "section": "roles",
             "ip": e["ip"],
             "role": e.get("role"),
             "confidence": e.get("confidence"),
             "scanned": "yes" if e.get("scanned") else "no",
-            "host_state": scan.get("state", ""),
-            "hostname": scan.get("hostname") or "",
-            "open_ports": "; ".join(
-                f"{p.get('port')}/{p.get('protocol')} {p.get('service') or ''}".strip()
-                + (f" ({p['version']})" if p.get("version") else "")
-                for p in ports
-            ),
-            "cves": "; ".join(sorted({c for p in ports for c in p.get("cves", [])})),
+            **_scan_columns(e.get("scan") or {}),
+            "k8s_kind": kind,
             "k8s_namespace": k8s.get("namespace", ""),
             "k8s_pod": k8s.get("pod") or k8s.get("service", ""),
             "reasoning": e.get("reasoning") or "",
+        })
+    for k in result.get("kubernetes", []):
+        rows.append({
+            "section": "kubernetes",
+            "ip": k["ip"],
+            "role": "",
+            "confidence": "",
+            "scanned": "yes",
+            **_scan_columns(k.get("scan") or {}),
+            "k8s_kind": k.get("kind", ""),
+            "k8s_namespace": k.get("namespace", ""),
+            "k8s_pod": k.get("name", ""),
+            "reasoning": "",
         })
     return rows

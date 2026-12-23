@@ -72,6 +72,7 @@ responses:
                       example: "tcp"
                     state:
                       type: string
+                      description: open, or for UDP/SCTP also open|filtered (no answer; may be open).
                       example: "open"
                     service:
                       type: string

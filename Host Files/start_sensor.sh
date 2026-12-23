@@ -68,6 +68,7 @@ need_module() {
 need_module pcap_repair.py
 
 need_module capture_manager.py
+need_module nmap_plan.py
 
 PCAP_DIR="$SCRIPT_DIR/generated_pcaps"
 ZEEK_BIN="${ZEEK_BIN:-/opt/zeek/bin/zeek}"

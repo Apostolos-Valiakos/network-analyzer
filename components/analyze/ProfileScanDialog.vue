@@ -33,6 +33,15 @@
           dense
           class="mt-0"
         ></v-checkbox>
+        <v-checkbox
+          v-model="includeK8s"
+          label="Also scan Kubernetes pods and Services not seen in the traffic"
+          hint="Known from the sensor's Hubble or Kubernetes API agents during the capture; Service addresses get a TCP connect scan"
+          persistent-hint
+          :disabled="running"
+          dense
+          class="mt-2"
+        ></v-checkbox>
         <v-alert v-if="statusText" :type="status === 'failed' ? 'error' : 'info'" dense text class="mt-4 mb-0">
           <v-progress-circular v-if="running" indeterminate size="16" width="2" class="mr-2"></v-progress-circular>
           {{ statusText }}
@@ -82,7 +91,9 @@ export default {
         { text: "Deep: service versions (nmap -sV)", value: "deep" },
         { text: "Fast: 100 common ports (nmap -F)", value: "fast" },
         { text: "Vulnerabilities: versions + CVEs, ports 1-10000 (slow)", value: "vuln" },
+        { text: "5G / O-RAN: + SBI, NodePorts, UDP and SCTP 5G ports (slow)", value: "5g" },
       ],
+      includeK8s: true,
       selectedRoles: [],
       jobId: null,
       status: null,
@@ -147,6 +158,7 @@ export default {
               pcap_file_path: this.filename,
               profile: this.profile,
               roles: this.selectedRoles,
+              include_k8s: this.includeK8s,
             }),
           },
           "Could not start the scan"

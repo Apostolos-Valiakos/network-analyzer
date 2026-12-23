@@ -22,6 +22,8 @@ logger = logging.getLogger(__name__)
 
 bp = Blueprint("scan", __name__)
 
+_PORTS = re.compile(r"^\d{1,5}(-\d{1,5})?(,\d{1,5}(-\d{1,5})?)*$")
+
 
 def _is_safe_scan_param(value: str) -> bool:
     """Returns True only if value is a valid IP, CIDR, or simple hostname.
@@ -47,6 +49,11 @@ def start_scan():
     # Validate all string values to block shell metacharacters before they
     # reach the Nmap command constructor on the VM.
     for key, value in data.items():
+        if key == "ports":
+            # A port list has commas; the sensor checks the ranges themselves.
+            if not isinstance(value, str) or not _PORTS.match(value):
+                return jsonify({"error": "ports must look like 22,80,30000-32767"}), 400
+            continue
         if isinstance(value, str) and not _is_safe_scan_param(value):
             logger.warning("start_scan: rejected unsafe param %s=%r", key, value)
             return jsonify({"error": f"Invalid value for parameter '{key}'"}), 400

@@ -28,6 +28,41 @@
       </v-col>
     </v-row>
 
+    <v-row v-if="profile === 'custom'" class="mb-4">
+      <v-col cols="12" md="4">
+        <v-select
+          v-model="scanType"
+          :items="scanTypes"
+          label="Scan type"
+          hide-details
+        ></v-select>
+      </v-col>
+      <v-col cols="12" md="4">
+        <v-text-field
+          v-model="ports"
+          label="Ports (e.g. 22,7777,30000-32767)"
+          hint="Empty: the 1000 most common ports of the scan type"
+          persistent-hint
+        ></v-text-field>
+      </v-col>
+      <v-col cols="12" md="4">
+        <v-checkbox
+          v-model="skipDiscovery"
+          label="Skip host discovery (-Pn)"
+          dense
+          hide-details
+          class="mt-0"
+        ></v-checkbox>
+        <v-checkbox
+          v-model="versionDetection"
+          label="Version detection (-sV)"
+          dense
+          hide-details
+        ></v-checkbox>
+      </v-col>
+    </v-row>
+    <p v-if="profileHint" class="text-caption text-dim mb-4">{{ profileHint }}</p>
+
     <div class="d-flex align-center mb-6">
       <v-btn
         color="indigo darken-1"
@@ -70,7 +105,7 @@
                 >({{ hostResult.hostname }})</span
               >
               <v-chip color="info" class="ml-4"
-                >{{ hostResult.ports.length }} Open Ports</v-chip
+                >{{ hostResult.ports.length }} {{ hostResult.ports.length === 1 ? "port" : "ports" }}</v-chip
               >
             </div>
           </v-expansion-panel-header>
@@ -84,6 +119,14 @@
               <template v-slot:item.port="{ item }">
                 <v-chip color="primary" class="font-weight-bold"
                   >{{ item.port }} / {{ item.protocol.toUpperCase() }}</v-chip
+                >
+                <v-chip
+                  v-if="item.state && item.state !== 'open'"
+                  x-small
+                  outlined
+                  class="ml-1"
+                  title="No answer: the port may be open, or a firewall drops the probe"
+                  >{{ item.state }}</v-chip
                 >
               </template>
 
@@ -140,7 +183,19 @@ export default {
         { text: "Fast Scan (-F)", value: "fast" },
         { text: "Deep Version Scan (-sV)", value: "deep" },
         { text: "Vulnerability Scan (10k ports + Vulners)", value: "vuln" },
+        { text: "5G / O-RAN ports (TCP, NodePorts, UDP, SCTP; slow)", value: "5g" },
+        { text: "Custom", value: "custom" },
       ],
+      scanType: "tcp-syn",
+      scanTypes: [
+        { text: "TCP SYN (-sS)", value: "tcp-syn" },
+        { text: "TCP connect (-sT; for Kubernetes Service addresses)", value: "tcp-connect" },
+        { text: "UDP (-sU; slow)", value: "udp" },
+        { text: "SCTP (-sY)", value: "sctp" },
+      ],
+      ports: "",
+      skipDiscovery: false,
+      versionDetection: false,
       customTarget: "",
       status: "idle",
       results: null,
@@ -153,20 +208,43 @@ export default {
       ],
     };
   },
+  computed: {
+    profileHint() {
+      if (this.profile === "5g") {
+        return "TCP: the 1000 most common ports, 7777 (SBI) and 30000-32767 (NodePorts). " +
+          "UDP 53, 2123, 2152, 8805 and SCTP 36421, 36422, 38412, 38472. No host discovery (-Pn).";
+      }
+      if (this.profile === "custom") {
+        return "Kubernetes Service addresses (ClusterIPs) usually need TCP connect and Skip host discovery.";
+      }
+      return "";
+    },
+  },
   beforeDestroy() {
     clearInterval(this.pollTimer);
   },
   methods: {
+    payload() {
+      // Custom target string, or the IPs found by the live analysis
+      const target = this.customTarget.trim();
+      const body = target
+        ? { target, profile: this.profile }
+        : { targets: this.analyzedIps, profile: this.profile };
+      if (this.profile === "custom") {
+        body.scan_type = this.scanType;
+        body.skip_discovery = this.skipDiscovery;
+        body.version_detection = this.versionDetection;
+        const ports = this.ports.replace(/\s+/g, "");
+        if (ports) body.ports = ports;
+      }
+      return body;
+    },
     async start() {
       this.status = "running";
       this.error = null;
       this.results = null;
 
-      // Custom target string, or the IPs found by the live analysis
-      const target = this.customTarget.trim();
-      const payload = target
-        ? { target, profile: this.profile }
-        : { targets: this.analyzedIps, profile: this.profile };
+      const payload = this.payload();
 
       try {
         await this.$api.json(

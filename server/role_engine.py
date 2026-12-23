@@ -20,7 +20,12 @@ flipping them (the main defect of the previous engine):
     type (Session Establishment/Modification/Deletion Request = CP side).
   - SBI (HTTP/2): the destination of a frame carrying a matching ":path"
     header serves that NF API. NRF status-notify callbacks are excluded —
-    in Open5GS every NF serves /nnrf-nfm/v1/nf-status-notify.
+    in Open5GS every NF serves /nnrf-nfm/v1/nf-status-notify. An IP that
+    receives an API and requests the same API from another IP is a relay
+    (SCP), not the NF behind it.
+  - F1AP: the side owning SCTP 38472 is the gNB-CU, the other the gNB-DU.
+    A CU also does NGAP and a DU E2: gNB_CU / gNB_DU win over gNB and
+    E2_NODE, with the best confidence of those protocols.
 Frames containing ICMP are skipped entirely: ICMP errors quote the
 offending packet, which shows up as a second, direction-reversed set of
 field values on the same line.
@@ -41,6 +46,7 @@ from models import db, PcapFile, IpRole
 from role_evidence import (  # noqa: F401
     E2AP_PORTS,
     E2T_PORT,
+    F1AP_PORT,
     MONGODB_PORT,
     NGAP_PORT,
     REDIS_PORT,
@@ -57,7 +63,7 @@ logger = logging.getLogger(__name__)
 
 # Bump on any change to the collector or rule table: cached IpRole rows
 # stamped with an older version are discarded and the pcap re-analyzed.
-ROLE_ENGINE_VERSION = "2.3.0"
+ROLE_ENGINE_VERSION = "2.4.0"
 
 
 @dataclass
@@ -143,6 +149,55 @@ def _identity_note(e) -> str:
     return "; ".join(notes)
 
 
+# F1 between the CU and DU of a split gNB. The CU also does NGAP toward the
+# AMF and either side may be an E2 node: gNB_CU / gNB_DU take the best
+# confidence of F1 and those protocols, so they win over gNB and E2_NODE
+# (they come first in the table, which breaks ties), and the reasoning
+# names the other protocol.
+def _f1_confidence(messages, association):
+    if messages:
+        return 0.95, f"{messages} F1AP pkts"
+    if association:
+        return _SCTP_ONLY_CONFIDENCE, f"{association} pkts, heartbeats/handshake only"
+    return 0.0, ""
+
+
+def _also_seen(e, ngap=False):
+    """(confidence, note) of the NGAP (RAN side) and E2 node evidence."""
+    best, notes = 0.0, []
+    if ngap and e.ngap_ran_side:
+        best, notes = max(best, 0.95), notes + [f"NGAP toward the AMF ({e.ngap_ran_side} pkts)"]
+    elif ngap and e.sctp_ngap_peer:
+        best = max(best, _SCTP_ONLY_CONFIDENCE)
+        notes.append(f"SCTP association toward AMF:{NGAP_PORT} ({e.sctp_ngap_peer} pkts)")
+    if e.e2_node_side:
+        best, notes = max(best, 0.95), notes + [f"E2AP toward the RIC ({e.e2_node_side} pkts)"]
+    elif e.sctp_e2_peer:
+        best = max(best, _SCTP_ONLY_CONFIDENCE)
+        notes.append(f"SCTP association toward the RIC's E2AP port ({e.sctp_e2_peer} pkts)")
+    return best, notes
+
+
+def _rule_gnb_cu(e, obs):
+    f1, f1_why = _f1_confidence(e.f1_cu_side, e.sctp_f1_listener)
+    if f1:
+        other, notes = _also_seen(e, ngap=True)
+        why = f"Owns SCTP {F1AP_PORT} (F1-C, gNB-CU side; {f1_why})"
+        if notes:
+            why += "; also " + ", ".join(notes)
+        return ("gNB_CU", max(f1, other), why)
+
+
+def _rule_gnb_du(e, obs):
+    f1, f1_why = _f1_confidence(e.f1_du_side, e.sctp_f1_peer)
+    if f1:
+        other, notes = _also_seen(e)
+        why = f"F1-C toward the CU's SCTP {F1AP_PORT} (gNB-DU side; {f1_why})"
+        if notes:
+            why += "; also " + ", ".join(notes)
+        return ("gNB_DU", max(f1, other), why)
+
+
 def _rule_amf(e, obs):
     if e.ngap_amf_side:
         return ("AMF", 0.95, f"Terminates NGAP on SCTP {NGAP_PORT} ({e.ngap_amf_side} pkts)")
@@ -211,6 +266,37 @@ def _rule_e2node_sctp(e, obs):
                 f"capture ({e.sctp_e2_peer} pkts, heartbeats/handshake only)")
 
 
+def _sbi_pairs(pairs):
+    """{prefix: {ip}} from "<prefix> <ip>" pairs."""
+    out = {}
+    for pair in pairs:
+        prefix, _, ip = pair.partition(" ")
+        out.setdefault(prefix, set()).add(ip)
+    return out
+
+
+SCP_MANY_CLIENTS = 3
+
+
+def _rule_scp_relay(e, obs):
+    # Indirect communication: the SCP receives a request for an API and sends
+    # the same API's request on to the NF that serves it. The forward goes to
+    # an IP that did not itself ask this IP for the API, which keeps two NFs
+    # calling each other's same API from looking like relays.
+    served, requested = _sbi_pairs(e.sbi_served_to), _sbi_pairs(e.sbi_requested_from)
+    relayed, clients = [], set()
+    for prefix in sorted(set(served) & set(requested)):
+        if requested[prefix] - served[prefix]:
+            relayed.append(prefix)
+            clients |= served[prefix]
+    if relayed:
+        confidence = 0.95 if len(clients) >= SCP_MANY_CLIENTS else 0.92
+        apis = ", ".join(f"{p}-*" for p in relayed)
+        return ("SCP", confidence,
+                f"Relays SBI API {apis} from {len(clients)} client(s) to another NF "
+                "(indirect communication)")
+
+
 def _rule_scp(e, obs):
     if len(e.sbi_prefixes_served) >= 2:
         served = ", ".join(sorted(e.sbi_prefixes_served))
@@ -218,7 +304,7 @@ def _rule_scp(e, obs):
 
 
 def _rule_sbi_nf(e, obs):
-    if len(e.sbi_prefixes_served) == 1:
+    if len(e.sbi_prefixes_served) == 1 and not _rule_scp_relay(e, obs):
         prefix = next(iter(e.sbi_prefixes_served))
         role = SBI_PREFIXES[prefix]
         return (role, 0.90, f"Serves SBI API {prefix}-* ({role} service)")
@@ -311,6 +397,8 @@ def _rule_dn_plain(e, obs):
 
 
 RULES = [
+    _rule_gnb_cu,
+    _rule_gnb_du,
     _rule_amf,
     _rule_gnb_ngap,
     _rule_smf,
@@ -321,6 +409,7 @@ RULES = [
     _rule_gnb_sctp,
     _rule_ric_sctp,
     _rule_e2node_sctp,
+    _rule_scp_relay,
     _rule_scp,
     _rule_sbi_nf,
     _rule_nrf_profile,

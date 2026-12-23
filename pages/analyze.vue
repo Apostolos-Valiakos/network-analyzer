@@ -128,8 +128,18 @@
           {{ scanJob.result.summary.responding }} responding,
           {{ scanJob.result.summary.open_ports }} open ports,
           {{ scanJob.result.summary.cves }} CVEs. Open a row for the ports.
+          <span v-if="scanJob.result.summary.kubernetes">
+            Also {{ scanJob.result.summary.kubernetes.scanned }} Kubernetes pods/Services not in the
+            traffic: {{ scanJob.result.summary.kubernetes.responding }} responding,
+            {{ scanJob.result.summary.kubernetes.open_ports }} open ports (table below).
+          </span>
           <div v-for="w in scanJob.warnings || []" :key="w" class="text-caption">{{ w }}</div>
         </v-alert>
+        <KubernetesScanTable
+          v-if="scanJob && scanJob.result.kubernetes && scanJob.result.kubernetes.length"
+          :items="scanJob.result.kubernetes"
+          class="mt-4"
+        />
         <div class="d-flex mt-4">
           <v-menu offset-y>
             <template v-slot:activator="{ on, attrs }">
@@ -255,6 +265,7 @@
 <script>
 import ApplicationsSection from "@/components/analyze/ApplicationsSection.vue";
 import FindingsSection from "@/components/analyze/FindingsSection.vue";
+import KubernetesScanTable from "@/components/analyze/KubernetesScanTable.vue";
 import ClusteringSection from "@/components/analyze/ClusteringSection.vue";
 import ProfileScanDialog from "@/components/analyze/ProfileScanDialog.vue";
 import SignallingSection from "@/components/analyze/SignallingSection.vue";
@@ -274,6 +285,7 @@ export default {
   components: {
     ApplicationsSection,
     FindingsSection,
+    KubernetesScanTable,
     ClusteringSection,
     SignallingSection,
     NetworkGraph,

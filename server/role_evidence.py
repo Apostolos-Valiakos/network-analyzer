@@ -23,6 +23,7 @@ EVIDENCE_FORMAT = 1
 
 NGAP_PORT = "38412"                 # SCTP, AMF listens
 E2AP_PORTS = {"36421", "36422"}     # SCTP, Near-RT RIC (E2 Termination) listens
+F1AP_PORT = "38472"                 # SCTP, gNB-CU listens (F1-C), the gNB-DU connects
 GTPU_PORT = "2152"                  # UDP, GTP-U user plane
 
 # PFCP message-type direction semantics (TS 29.244). Only session-level
@@ -75,10 +76,20 @@ class IpEvidence:
     sctp_ngap_peer: int = 0
     sctp_e2_listener: int = 0    # owns SCTP 36421/36422
     sctp_e2_peer: int = 0
+    # F1-C between a split gNB's CU (owns SCTP 38472) and DU
+    f1_cu_side: int = 0          # F1AP messages on the CU side
+    f1_du_side: int = 0
+    sctp_f1_listener: int = 0    # any SCTP chunk, CU side
+    sctp_f1_peer: int = 0
     pfcp_smf_side: int = 0      # sender of CP-only / receiver of UP-only msgs
     pfcp_upf_side: int = 0
     pfcp_peer: int = 0          # heartbeat/association only — side unknown
     sbi_prefixes_served: Set[str] = field(default_factory=set)
+    # "<prefix> <ip>" pairs: who asked this IP for an API, and whom this IP
+    # asked for one. An IP that receives an API and passes the same API on
+    # to another IP is a relay (SCP, indirect communication).
+    sbi_served_to: Set[str] = field(default_factory=set)
+    sbi_requested_from: Set[str] = field(default_factory=set)
     # sbi_client, gtpu_outer and total_pkts are not read by any rule yet. They
     # stay in the evidence (and in to_dict) for future rules and for
     # evaluate_roles; removing them changes that format.
@@ -263,6 +274,7 @@ _TSHARK_FIELDS = [
     "pfcp.node_id_ipv4",    # 19
     "pfcp.node_id_fqdn",    # 20
     "json.path_with_value", # 21  "/nfType:AMF", "/ipv4Addresses/[]:10.0.0.5", ...
+    "f1ap.procedureCode",   # 22
 ]
 _N_FIELDS = len(_TSHARK_FIELDS)
 
@@ -372,6 +384,14 @@ def _parse_line(line: str, obs: PcapObservations) -> None:
         listener, peer = (dst_ev, src_ev) if (E2AP_PORTS & sctp_dst) else (src_ev, dst_ev)
         listener.sctp_e2_listener += 1
         peer.sctp_e2_peer += 1
+    elif F1AP_PORT in sctp_ports:
+        listener, peer = (dst_ev, src_ev) if F1AP_PORT in sctp_dst else (src_ev, dst_ev)
+        listener.sctp_f1_listener += 1
+        peer.sctp_f1_peer += 1
+        # --- F1AP: the owner of SCTP 38472 is the gNB-CU ---
+        if parts[22]:
+            listener.f1_cu_side += 1
+            peer.f1_du_side += 1
 
     # --- NGAP: the owner of SCTP 38412 is the AMF ---
     # (NGAP also appears embedded in SBI multipart bodies over TCP; the
@@ -431,6 +451,8 @@ def _parse_line(line: str, obs: PcapObservations) -> None:
         for prefix in SBI_PREFIXES:
             if path.startswith(prefix):
                 dst_ev.sbi_prefixes_served.add(prefix)
+                dst_ev.sbi_served_to.add(f"{prefix} {outer_src}")
+                src_ev.sbi_requested_from.add(f"{prefix} {outer_dst}")
                 src_ev.sbi_client += 1
                 break
 

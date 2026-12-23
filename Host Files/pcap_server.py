@@ -9,6 +9,7 @@ import signal
 import subprocess
 import tempfile
 import threading
+import time
 import sys
 import xml.etree.ElementTree as ET
 from datetime import datetime
@@ -23,6 +24,7 @@ except ImportError:
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import capture_manager  # noqa: E402  (next to this file)
+import nmap_plan  # noqa: E402  (next to this file)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -286,16 +288,7 @@ def capture_download(capture_id):
 _SAFE_TARGET = re.compile(r'^[a-zA-Z0-9.\-/]+$')
 _CVE_PATTERN = re.compile(r"CVE-\d{4}-\d+")
 
-# "fast": Fast Scan (-F)
-# "deep": version detection across all open ports (default)
-# "vuln": version detection + Vulners NSE script across 10,000 ports
-_SCAN_PROFILES = {
-    "fast": ["-F"],
-    "deep": ["-sV"],
-    "vuln": ["-sV", "--script", "vulners", "-p", "1-10000"],
-}
-
-_SCAN_TIMEOUT = 1200  # 20 min — vuln scans can take up to ~15 min per the docs
+# Profiles (fast, deep, vuln, 5g, custom) and their Nmap runs: nmap_plan.py.
 
 _scan_lock = threading.Lock()
 _scan_result = {"status": "idle", "message": "No scan has been dispatched yet.", "results": []}
@@ -328,7 +321,7 @@ def _parse_nmap_xml(xml_text):
             for port_el in ports_el.findall("port"):
                 port_state_el = port_el.find("state")
                 port_state = port_state_el.get("state") if port_state_el is not None else "unknown"
-                if port_state != "open":
+                if not nmap_plan.keep_port(port_el.get("protocol"), port_state):
                     continue
 
                 service_el = port_el.find("service")
@@ -360,14 +353,28 @@ def _parse_nmap_xml(xml_text):
     return results
 
 
-def _run_nmap(target_list, profile):
+def _run_nmap(runs, skipped):
+    """Runs the plan's Nmap commands one after another within the scan
+    timeout (SCAN_TIMEOUT_MINUTES) and stores the merged hosts."""
     global _scan_result
+    deadline = time.monotonic() + nmap_plan.scan_timeout_seconds()
     try:
-        cmd = ["nmap", "-oX", "-"] + _SCAN_PROFILES[profile] + target_list
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=_SCAN_TIMEOUT)
-        results = _parse_nmap_xml(proc.stdout)
+        result_lists = []
+        for run in runs:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(run.command(), 0)
+            proc = subprocess.run(run.command(), capture_output=True, text=True, timeout=remaining)
+            if proc.returncode != 0 and not proc.stdout.strip():
+                detail = " ".join(line.strip() for line in proc.stderr.splitlines() if line.strip())
+                raise RuntimeError("Nmap failed: " + (detail[:500] or "exit %d" % proc.returncode))
+            result_lists.append(_parse_nmap_xml(proc.stdout))
+        message = "Scan completed successfully."
+        if skipped:
+            message += " Service addresses were not scanned for UDP/SCTP (TCP connect scan only)."
         with _scan_lock:
-            _scan_result = {"status": "completed", "message": "Scan completed successfully.", "results": results}
+            _scan_result = {"status": "completed", "message": message,
+                            "results": nmap_plan.merge(result_lists)}
     except subprocess.TimeoutExpired:
         with _scan_lock:
             _scan_result = {"status": "error", "message": "Scan timed out.", "results": []}
@@ -377,34 +384,47 @@ def _run_nmap(target_list, profile):
             _scan_result = {"status": "error", "message": str(e), "results": []}
 
 
+def _target_list(value, key):
+    if value is None:
+        return []
+    if not isinstance(value, list) or not value:
+        raise nmap_plan.PlanError(f"'{key}' must be a non-empty array.")
+    for t in value:
+        if not isinstance(t, str) or not _SAFE_TARGET.match(t):
+            raise nmap_plan.PlanError(f"Invalid target: {t!r}")
+    return value
+
+
 @app.route("/run-nmap-async", methods=["POST"])
 def run_nmap_async():
+    """Body: target (one) or targets (list), optional connect_targets
+    (Service ClusterIPs, scanned with -sT -Pn), profile (fast, deep, vuln,
+    5g, custom; default deep) and, for custom only, ports, scan_type,
+    skip_discovery, version_detection."""
     data = request.get_json(silent=True) or {}
     target = data.get("target")
-    targets = data.get("targets")
     profile = data.get("profile", "deep")
-
-    if bool(target) == bool(targets):  # exactly one of target/targets must be present
-        return jsonify({"status": "error", "message": "Exactly one of 'target' or 'targets' must be present."}), 400
-
-    target_list = [target] if target else targets
-    if not isinstance(target_list, list) or not target_list:
-        return jsonify({"status": "error", "message": "'targets' must be a non-empty array."}), 400
-    for t in target_list:
-        if not isinstance(t, str) or not _SAFE_TARGET.match(t):
-            return jsonify({"status": "error", "message": f"Invalid target: {t!r}"}), 400
-
-    if profile not in _SCAN_PROFILES:
-        return jsonify({"status": "error", "message": f"Invalid profile: {profile!r}"}), 400
+    try:
+        if target is not None and data.get("targets") is not None:
+            raise nmap_plan.PlanError("Give either 'target' or 'targets', not both.")
+        targets = _target_list([target] if target is not None else data.get("targets"), "targets")
+        connect_targets = _target_list(data.get("connect_targets"), "connect_targets")
+        if not targets and not connect_targets:
+            raise nmap_plan.PlanError("One of 'target', 'targets' or 'connect_targets' must be present.")
+        options = {k: data[k] for k in nmap_plan.CUSTOM_FIELDS if k in data}
+        runs, skipped = nmap_plan.plan(targets, connect_targets, profile, options)
+        nmap_plan.check_size(runs)
+    except nmap_plan.PlanError as exc:
+        return jsonify({"status": "error", "message": str(exc)}), 400
 
     with _scan_lock:
         _scan_result["status"] = "running"
         _scan_result["message"] = "Scan in progress."
         _scan_result["results"] = []
 
-    thread = threading.Thread(target=_run_nmap, args=(target_list, profile), daemon=True)
+    thread = threading.Thread(target=_run_nmap, args=(runs, skipped), daemon=True)
     thread.start()
-    return jsonify({"status": "accepted", "message": "Nmap scan started."}), 202
+    return jsonify({"status": "accepted", "message": "Nmap scan started.", "runs": len(runs)}), 202
 
 
 @app.route("/get-nmap-results", methods=["GET"])

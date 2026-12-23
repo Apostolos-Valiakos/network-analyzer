@@ -21,6 +21,8 @@
   <a href="#update">8. Updating a running server</a>
   <a href="#operate">9. Daily operations and backups</a>
   <a href="#kubernetes">10. Kubernetes testbed</a>
+  <a class="sub" href="#k8s-update">Updating the testbed</a>
+  <a class="sub" href="#k8s-ue">Testing a UE</a>
   <a href="#trouble">11. Troubleshooting</a>
 </nav>
 <main>
@@ -97,6 +99,7 @@ nano .env          <span class="c"># paste the two values and fill in the rest (
   <tr><td><code>WS_URL</code></td><td>Default address of the sensor's packet stream on the Live capture page. Built into the frontend</td><td><code>ws://&lt;sensor-ip&gt;:5002</code></td></tr>
   <tr><td><code>SENSOR_URL</code></td><td>Where the backend reaches the sensor's <code>pcap_server.py</code></td><td>default <code>http://172.18.0.1:5005</code> (the Docker host); else <code>http://&lt;sensor-ip&gt;:5005</code></td></tr>
   <tr><td><code>SNAPSHOT_ENABLED</code></td><td>Live role snapshots (feed <em>Latest roles</em> and <em>Live Analysis</em>)</td><td><code>true</code></td></tr>
+  <tr><td><code>SBI_PORTS</code></td><td>TCP ports always decoded as HTTP/2 (SBI between 5G core functions), comma-separated; empty turns it off. Needed because a capture usually starts after those connections were opened</td><td><code>7777</code> (Open5GS)</td></tr>
   <tr><td><code>APP_RULES_FILE</code></td><td>Optional JSON file of extra application rules (same format as <code>server/app_rules.json</code>; its entries win), e.g. a mounted ConfigMap. Unreadable: a warning, and the built-in rules are used</td><td>unset</td></tr>
   <tr><td><code>SNAPSHOT_INTERVAL_SECONDS</code></td><td>How often the backend takes a snapshot of the sensor's latest traffic (at least 60)</td><td><code>60</code></td></tr>
   <tr><td><code>SNAPSHOT_RETENTION_HOURS</code></td><td>How long snapshot history is kept</td><td><code>168</code> (one week)</td></tr>
@@ -224,6 +227,55 @@ docker exec penm_db pg_dump -U postgres -Fc network_analyzer &gt; ~/penm_db_$(da
 </table>
 <p>The step-by-step guide uses the testbed's own addresses and is kept locally, not in git: <code>docs/local/kubernetes-testbed.html</code> (see the <a href="index.html#local">documentation home</a>).</p>
 
+<h3 id="k8s-update">10.1 Updating the testbed to new code</h3>
+<p>Images on the testbed are built on the node and loaded into containerd; there is no registry. After new code is pushed, on the node (in the git clone, not a ZIP copy):</p>
+<pre><code># 1. get the new code
+cd &lt;repo-clone&gt;
+git fetch origin
+git checkout &lt;branch&gt;
+git pull --ff-only
+
+# 2. rebuild the PENM images (VM_IP = the address the browser uses; baked into the frontend)
+#    O-RAN testbed:  deploy/k8s-oran/scripts/build-images.sh
+#    B210 testbed:   deploy/k8s/scripts/build-images.sh
+VM_IP=&lt;VM_IP&gt; deploy/k8s-oran/scripts/build-images.sh penm-backend penm-frontend penm-sensor
+
+# 3. restart PENM (the image tags stay the same, so the pods must be restarted)
+kubectl -n team-penm rollout restart deploy/penm-backend deploy/penm-frontend deploy/penm-sensor
+kubectl -n team-penm rollout status deploy/penm-backend --timeout=600s</code></pre>
+<p>On the O-RAN testbed, re-run the installer's steps whose files changed. <code>--from &lt;step&gt;</code> also redoes the later steps:</p>
+<table>
+  <tr><th>Changed</th><th>What to run</th></tr>
+  <tr><td>PENM code: <code>server/</code>, <code>pages/</code>, <code>components/</code>, <code>utils/</code>, <code>store/</code>, <code>plugins/</code>, <code>Host Files/</code></td><td>Rebuild the PENM images and restart PENM (steps 2 and 3 above). The installer does not do this by itself: it builds only images that are missing.</td></tr>
+  <tr><td>CU/DU/srsUE manifests: <code>deploy/k8s-oran/10-5g/srsran-*.yaml</code>, <code>srsue.yaml</code></td><td><code>install-oran.sh --from ran</code> (it restarts the RAN the safe way)</td></tr>
+  <tr><td>5G core: <code>deploy/k8s/10-5g/open5gs-*.yaml</code></td><td><code>install-oran.sh --from core</code></td></tr>
+  <tr><td>PENM manifests: <code>deploy/k8s/20-penm/</code>, <code>deploy/k8s-oran/20-penm/</code></td><td><code>install-oran.sh --from penm</code></td></tr>
+  <tr><td>hw-python: <code>deploy/k8s-oran/images/hw-python/</code></td><td><code>install-oran.sh --from hw_python</code> (rebuilds its image)</td></tr>
+  <tr><td>KPM xApp: <code>deploy/k8s-oran/30-xapps/</code></td><td><code>install-oran.sh --from kpm_xapp</code></td></tr>
+  <tr><td>An image's Dockerfile (srsRAN, Open5GS, srsUE, KPM xApp)</td><td><code>scripts/build-images.sh &lt;name&gt;</code>, then <code>--from</code> the step that uses it (<code>ran</code>, <code>core</code>, <code>kpm_xapp</code>)</td></tr>
+</table>
+
+<h3 id="k8s-ue">10.2 Testing a UE on the O-RAN testbed</h3>
+<p><strong>Simulated radio (ZMQ).</strong> <code>deploy/k8s-oran/install-oran.sh --ran zmq</code> switches to srsUE (<code>--ran b210</code> switches back) and checks that it gets an address and reaches the internet. srsUE runs in network namespace <code>ue1</code> in its pod; test commands must run there:</p>
+<pre><code>UE="kubectl -n team-5g exec deploy/srsue -- ip netns exec ue1"
+$UE ip -4 addr show tun_srsue            # the UE's address from the core's pool
+$UE ping -c 10 &lt;upf-gateway&gt;            # the UPF
+$UE ping -c 10 8.8.8.8                   # the internet, through the UPF's NAT
+# web traffic: install curl in the running pod and give the UE a reachable DNS server
+kubectl -n team-5g exec deploy/srsue -- sh -c 'apt-get update -qq &amp;&amp; apt-get install -y -qq curl'
+kubectl -n team-5g exec deploy/srsue -- sh -c 'mkdir -p /etc/netns/ue1 &amp;&amp; echo "nameserver 8.8.8.8" &gt; /etc/netns/ue1/resolv.conf'
+$UE curl -s -o /dev/null -w '%{size_download} bytes %{speed_download} B/s\n' https://example.com</code></pre>
+<p>The KPM xApp's log (<code>DRB.UEThp…</code>) shows the throughput; start a PENM capture before the traffic to analyse it.</p>
+<p><strong>Phones (USRP B210).</strong> Add each SIM in the Open5GS WebUI (Subscriber, +); no restart is needed, the core reads the subscriber at every registration. A phone rejected before the SIM was added may need airplane mode toggled or a restart. In the AMF log (<code>kubectl -n team-5g logs -f deploy/open5gs-amf</code>):</p>
+<table>
+  <tr><th>AMF log line</th><th>Meaning</th></tr>
+  <tr><td><code>Registration complete</code></td><td>The SIM was accepted</td></tr>
+  <tr><td><code>DNN[internet] …</code> then <code>/nsmf-pdusession/…/modify</code></td><td>Data session set up</td></tr>
+  <tr><td><code>Registration reject [7]</code></td><td>5GS services not allowed: SIM not added, or IMSI mistyped</td></tr>
+  <tr><td><code>Registration reject [95]</code></td><td>Malformed request, often another device; else check K/OPc and IMSI</td></tr>
+  <tr><td><code>DNN "ims" Not Supported</code>, repeating</td><td>The phone wants VoLTE/VoNR; there is no IMS. Harmless; turn VoLTE/VoNR off on the phone</td></tr>
+</table>
+
 <h2 id="trouble">11. Troubleshooting</h2>
 <table>
   <tr><th>Symptom</th><th>Cause and fix</th></tr>
@@ -235,6 +287,7 @@ docker exec penm_db pg_dump -U postgres -Fc network_analyzer &gt; ~/penm_db_$(da
   <tr><td><code>/apidocs</code>: "Missing Authorization Header"</td><td>In <em>Authorize</em>, enter <code>Bearer &lt;token&gt;</code> and press <em>Authorize</em>. See the <a href="api-guide.html#swagger">API Guide</a>.</td></tr>
   <tr><td><code>docker compose</code>: "no configuration file provided"</td><td>You are not in the folder that holds <code>docker-compose.yml</code>; find it with the first command of <a href="#update">8.1</a>.</td></tr>
   <tr><td>The update did not take effect (containers still "Up 2 weeks")</td><td><code>docker compose up -d --no-build backend frontend</code> was not run in the project folder, or the images were tagged under another project name.</td></tr>
+  <tr><td>Kubernetes: <code>penm-frontend</code> in CrashLoopBackOff with <code>host not found in upstream "backend"</code></td><td>The frontend's nginx forwards <code>/api</code> to the Docker Compose name <code>backend</code>, which doesn't exist in the cluster. Set <code>kubectl -n team-penm set env deploy/penm-frontend BACKEND_UPSTREAM=http://penm-backend.team-penm.svc.cluster.local:5555</code>.</td></tr>
   <tr><td>Frontend image build fails in webpack</td><td>Build from the repository with its <code>package-lock.json</code> (the image uses <code>npm ci</code>); webpack 5 breaks Nuxt 2.</td></tr>
   <tr><td>Uploaded or downloaded capture reported as "damaged"</td><td>Captures copied while being written end in a partial record. PENM trims those on upload and when it reads a stored file; tools outside PENM may still complain about old copies.</td></tr>
 </table>

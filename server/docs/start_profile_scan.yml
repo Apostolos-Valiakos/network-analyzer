@@ -13,14 +13,21 @@ description: >
 
   2. Scanning: every IPv4 address whose role is not "Unidentified" (narrowed
   by "roles" and/or "ips" when given) is scanned by Nmap on the sensor,
-  profile "deep" (nmap -sV) by default.
+  profile "deep" (nmap -sV) by default. With include_k8s (default true),
+  also the Kubernetes pods and Services PENM knows from the Hubble or
+  Kubernetes API agents that are not in the traffic (seen during the
+  capture; for "live", in the last PROFILE_SCAN_K8S_MINUTES, default 10),
+  whatever "roles" and "ips" say. Service addresses are scanned with a TCP
+  connect scan (nmap -sT -Pn), TCP only. They appear in the result's
+  "kubernetes" list.
 
   The result unifies both per IP. Jobs are stored, so a result survives a
   backend restart. The sensor runs one scan at a time: a job is refused (409)
   while another job runs, POST /v1/scan/start is refused while a job runs,
   and a job fails if the sensor is already scanning. At most
-  PROFILE_SCAN_MAX_TARGETS (default 256) IPs per job. Scan only networks you
-  are allowed to probe.
+  PROFILE_SCAN_MAX_TARGETS (default 256) IPs per job, Kubernetes ones
+  included; the sensor also refuses scans larger than SCAN_MAX_PROBES host x
+  port probes. Scan only networks you are allowed to probe.
 consumes:
   - application/json
 produces:
@@ -48,9 +55,13 @@ parameters:
           description: For source "live" only; optional, "pcap" is the only snapshot source (live DPI was removed).
         profile:
           type: string
-          enum: [fast, deep, vuln]
+          enum: [fast, deep, vuln, 5g]
           default: deep
-          description: 'Nmap profile on the sensor: fast (-F), deep (-sV), vuln (-sV with the vulners script on ports 1-10000; slow).'
+          description: 'Nmap profile on the sensor: fast (-F), deep (-sV), vuln (-sV with the vulners script on ports 1-10000; slow), 5g (deep plus TCP 7777 and the NodePorts 30000-32767, and the 5G/O-RAN UDP and SCTP ports; see POST /v1/scan/start).'
+        include_k8s:
+          type: boolean
+          default: true
+          description: Also scan the Kubernetes pods and Services not seen in the traffic.
         roles:
           type: array
           items: {type: string}
@@ -73,7 +84,7 @@ responses:
         status: {type: string, example: "pending"}
         status_url: {type: string, example: "/v1/profile-scan/3f2b1c9e-6a1d-4f0e-9b7a-2d5c8e1f4a60"}
   400:
-    description: Bad request body (unknown source or profile, missing pcap_file_path, bad roles/ips).
+    description: Bad request body (unknown source or profile, missing pcap_file_path, bad roles/ips, include_k8s not a boolean).
     schema:
       type: object
       properties:

@@ -17,6 +17,7 @@ import packet_table
 import settings
 import applications_report
 import findings_report
+import role_fusion
 import signalling_report
 from db_setup import database_only_app
 from role_engine import get_or_compute_roles, roles_as_strings
@@ -66,11 +67,15 @@ def _pipeline_worker(pcap_file_path, model_name, result_queue, selected_ips=None
                 warnings.append("The 5G signalling report could not be computed.")
 
             # Security findings from the same pass's evidence; all roles decide
-            # which SBI callers are core network functions.
+            # which SBI callers are core network functions. An Unidentified
+            # caller counts with the role its Kubernetes pod suggests (an NF
+            # whose only SBI traffic is its NRF heartbeat).
             if signalling_state is not None:
                 try:
+                    finding_roles = role_fusion.with_suggested_roles(
+                        roles_as_strings(assessments), pcap_file_path, warnings)
                     findings, findings_warnings = findings_report.from_signalling(
-                        signalling_state, roles_as_strings(assessments))
+                        signalling_state, finding_roles)
                     warnings.extend(findings_warnings)
                 except Exception:
                     logger.exception("Security findings failed for %s", pcap_file_path)

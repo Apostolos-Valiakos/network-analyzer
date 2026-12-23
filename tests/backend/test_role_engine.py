@@ -50,12 +50,13 @@ def make_line(
     node_id="",
     node_fqdn="",
     json="",
+    f1ap="",
 ):
     """Build one tab-separated line in the collector's field order."""
     return "\t".join(
         [src, dst, protos, sctp_src, sctp_dst, udp_src, udp_dst, tcp_dst,
          ngap, ngap_ue, e2ap, pfcp, path, ran_name, amf_name, e2_node,
-         e2_plmn, e2_gnb, pfcp_ies, node_id, node_fqdn, json]
+         e2_plmn, e2_gnb, pfcp_ies, node_id, node_fqdn, json, f1ap]
     )
 
 
@@ -751,5 +752,95 @@ class TestSctpOnlyAssociations:
         assert roles[self.CU].confidence == 0.95
 
     def test_other_sctp_ports_name_nothing(self):
-        roles = resolve_roles(obs_from_lines(*self.heartbeats(self.CU, self.AMF, "38472")))
+        roles = resolve_roles(obs_from_lines(*self.heartbeats(self.CU, self.AMF, "2905")))
         assert roles[self.AMF].role == "Unidentified"
+
+
+# ── F1 between the CU and DU of a split gNB ───────────────────────────────────
+
+
+class TestF1:
+    CU, DU, AMF, RIC = "10.244.0.190", "10.244.0.1", "10.244.0.183", "10.244.0.28"
+
+    def f1(self, messages=False):
+        code = "1" if messages else ""
+        return [make_line(self.DU, self.CU, "sctp:f1ap" if messages else "sctp", "46870", "38472", f1ap=code),
+                make_line(self.CU, self.DU, "sctp", "38472", "46870")]
+
+    def heartbeats(self, peer, listener, port, local):
+        return [make_line(peer, listener, "sctp", local, port),
+                make_line(listener, peer, "sctp", port, local)]
+
+    def test_association_names_cu_and_du(self):
+        roles = resolve_roles(obs_from_lines(*self.f1()))
+        assert (roles[self.CU].role, roles[self.CU].confidence) == ("gNB_CU", 0.70)
+        assert (roles[self.DU].role, roles[self.DU].confidence) == ("gNB_DU", 0.70)
+        assert "heartbeats/handshake only" in roles[self.CU].reasoning
+
+    def test_f1ap_messages_give_095(self):
+        roles = resolve_roles(obs_from_lines(*self.f1(messages=True)))
+        assert roles[self.CU].confidence == 0.95 and roles[self.DU].confidence == 0.95
+        assert "1 F1AP pkts" in roles[self.CU].reasoning
+
+    def test_cu_wins_over_gnb_with_ngap_messages(self):
+        lines = self.f1() + [make_line(self.CU, self.AMF, "sctp:ngap", "52546", "38412", ngap="21")]
+        cu = resolve_roles(obs_from_lines(*lines))[self.CU]
+        assert (cu.role, cu.confidence) == ("gNB_CU", 0.95)
+        assert "also NGAP toward the AMF (1 pkts)" in cu.reasoning
+        assert ("gNB", 0.95) in cu.runner_ups
+
+    def test_du_wins_over_e2_node(self):
+        lines = self.f1() + [make_line(self.DU, self.RIC, "sctp:e2ap", "60132", "36422", e2ap="1")]
+        du = resolve_roles(obs_from_lines(*lines))[self.DU]
+        assert (du.role, du.confidence) == ("gNB_DU", 0.95)
+        assert "E2AP toward the RIC" in du.reasoning
+        assert ("E2_NODE", 0.95) in du.runner_ups
+
+    def test_cu_with_heartbeats_on_all_three(self):
+        lines = (self.f1() + self.heartbeats(self.CU, self.AMF, "38412", "52546")
+                 + self.heartbeats(self.CU, self.RIC, "36422", "40355"))
+        cu = resolve_roles(obs_from_lines(*lines))[self.CU]
+        assert (cu.role, cu.confidence) == ("gNB_CU", 0.70)
+        assert "AMF:38412" in cu.reasoning and "E2AP port" in cu.reasoning
+
+    def test_a_monolithic_gnb_stays_gnb(self):
+        roles = resolve_roles(obs_from_lines(*self.heartbeats(self.CU, self.AMF, "38412", "52546")))
+        assert roles[self.CU].role == "gNB"
+
+
+# ── SCP: a relay of SBI requests ──────────────────────────────────────────────
+
+
+def sbi(src, dst, path):
+    return make_line(src, dst, "tcp:http2", tcp_dst="7777", path=path)
+
+
+class TestScpRelay:
+    SCP, NRF, AMF, AUSF, UDM = "10.244.0.231", "10.244.0.233", "10.244.0.183", "10.244.0.114", "10.244.0.39"
+    HB = "/nnrf-nfm/v1/nf-instances/1"
+
+    def test_relay_with_many_clients(self):
+        lines = [sbi(c, self.SCP, self.HB) for c in (self.AMF, self.AUSF, self.UDM)]
+        lines.append(sbi(self.SCP, self.NRF, self.HB))
+        roles = resolve_roles(obs_from_lines(*lines))
+        assert (roles[self.SCP].role, roles[self.SCP].confidence) == ("SCP", 0.95)
+        assert "Relays SBI API /nnrf-* from 3 client(s)" in roles[self.SCP].reasoning
+        assert roles[self.NRF].role == "NRF"
+        assert "NRF" not in [r for r, _ in roles[self.SCP].runner_ups]
+
+    def test_relay_with_one_client(self):
+        roles = resolve_roles(obs_from_lines(sbi(self.AMF, self.SCP, self.HB), sbi(self.SCP, self.NRF, self.HB)))
+        assert (roles[self.SCP].role, roles[self.SCP].confidence) == ("SCP", 0.92)
+
+    def test_two_nfs_calling_each_others_api_are_not_relays(self):
+        a, b = "10.0.0.1", "10.0.0.2"
+        roles = resolve_roles(obs_from_lines(sbi(a, b, "/namf-comm/v1/x"), sbi(b, a, "/namf-comm/v1/y")))
+        assert roles[a].role == "AMF" and roles[b].role == "AMF"
+
+    def test_relay_pairs_survive_serialization(self):
+        obs = PcapObservations()
+        for line in (sbi(self.AMF, self.SCP, self.HB), sbi(self.SCP, self.NRF, self.HB)):
+            _parse_line(line, obs)
+        copy = PcapObservations.from_dict(obs.to_dict())
+        _infer_cross_ip(copy)
+        assert resolve_roles(copy)[self.SCP].role == "SCP"
