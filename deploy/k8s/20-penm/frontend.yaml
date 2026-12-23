@@ -46,5 +46,10 @@ spec:
             - name: WS_URL
               valueFrom:
                 configMapKeyRef: { name: penm-settings, key: WS_URL }
+            # nginx forwards /api to the backend; its default is the Docker
+            # Compose name "backend", which does not exist in the cluster
+            # (nginx then fails to start: host not found in upstream).
+            - name: BACKEND_UPSTREAM
+              value: http://penm-backend.team-penm.svc.cluster.local:5555
           ports:
             - containerPort: 80
