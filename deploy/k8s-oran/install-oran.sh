@@ -105,7 +105,7 @@ RAN_STEPS=(images subscriber ran e2e_ue kpm_xapp)
 B210_USB_IDS="2500:0020 2500:0021 2500:0022"
 
 DEFAULT_REPO_URL="https://github.com/Apostolos-Valiakos/network-analyzer.git"
-DEFAULT_BRANCH="add_postgres"
+DEFAULT_BRANCH="main"
 
 STATE_DIR="$HOME/.oran-install"
 DONE_FILE="$STATE_DIR/done"
@@ -796,10 +796,25 @@ restart_e2_pod() {   # restart_e2_pod <deployment> (label app=<deployment>, team
     rollout team-5g "deploy/$1" 600
 }
 
+# restart_du_pods <du deployment>: the DU, and in ZMQ mode srsUE with it.
+# The ZMQ DU and srsUE each resolve the other's pod IP once, at start-up (the
+# DU connects to srsUE:2001, srsUE to the DU:2000). Restarting one of them
+# leaves the other on a stale IP and the radio link dead, so both are stopped
+# together and started together (each waits until the other's name resolves).
+restart_du_pods() {
+    if [ "$1" != srsran-du ]; then restart_e2_pod "$1"; return; fi
+    kubectl -n team-5g scale deploy/srsue deploy/srsran-du --replicas=0
+    kubectl -n team-5g wait --for=delete pod -l app=srsue --timeout=180s >/dev/null 2>&1 || true
+    kubectl -n team-5g wait --for=delete pod -l app=srsran-du --timeout=180s >/dev/null 2>&1 || true
+    sleep "$E2_RECONNECT_WAIT"
+    kubectl -n team-5g scale deploy/srsran-du deploy/srsue --replicas=1
+    rollout team-5g deploy/srsran-du 600
+    rollout team-5g deploy/srsue 600
+}
+
 restart_ran_pods() {   # restart_ran_pods <du deployment>: CU first, then the DU (and srsUE) on it
     restart_e2_pod srsran-cu
-    restart_e2_pod "$1"
-    if [ "$1" = srsran-du ]; then restart_e2_pod srsue; fi
+    restart_du_pods "$1"
 }
 
 step_ran() {
@@ -822,8 +837,7 @@ step_ran() {
     rollout team-5g deploy/srsran-cu 600
     if [ $switched = 1 ] && [ $du_existed = 1 ]; then
         # this mode's DU is left from a failed run: it must reconnect to the restarted CU
-        restart_e2_pod "$du"
-        if [ "$du" = srsran-du ]; then restart_e2_pod srsue; fi
+        restart_du_pods "$du"
     fi
     if [ "$RAN_MODE" = b210 ]; then
         kubectl apply -f "$d/srsran-du-b210.yaml"
@@ -865,8 +879,7 @@ step_ran() {
         n=$(e2_wait_connected 240)
     elif [ "$n" -lt 3 ]; then
         note "the DU's E2 node is not CONNECTED: restarting the DU once"
-        restart_e2_pod "$du"
-        if [ "$du" = srsran-du ]; then restart_e2_pod srsue; fi
+        restart_du_pods "$du"
         n=$(e2_wait_connected 240)
     fi
     if [ "$n" -ge 3 ]; then ok "e2mgr: $n E2 nodes CONNECTED (DU, CU-CP, CU-UP)"

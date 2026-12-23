@@ -3,8 +3,10 @@
 #   srsUE tx: binds tcp://<srsUE pod IP>:2001  ->  the DU's rx connects to it
 #   srsUE rx: connects tcp://<DU pod IP>:2000
 #
-# Start it last (after the core, CU and DU). Restart it whenever the DU
-# restarts. srsUE supports one UE per ZMQ link without a GNU Radio broker.
+# The DU and srsUE each resolve the other's pod IP once, at start-up, so
+# restart them together: scale both to 0, wait 15 s, scale both to 1
+# (restarting only one leaves the other on a stale IP and the radio dead).
+# srsUE supports one UE per ZMQ link without a GNU Radio broker.
 #
 # Subscriber: IMSI 999700123456780 with srsRAN's public example K/OPc (from
 # srsRAN's ue_zmq.conf). These keys are published by srsRAN: fine for a
@@ -69,8 +71,13 @@ data:
     apn = internet
     apn_protocol = ipv4
 
+    # Off: with slicing on, srsUE puts Requested NSSAI in its first
+    # Registration Request, which is sent before NAS security. Open5GS 2.7
+    # allows only cleartext IEs there (TS 24.501) and rejects it with cause 95
+    # ("Non cleartext IEs is included"). Without it, the AMF uses the
+    # subscriber's default slice (sst 1 / sd 010203, default_indicator true).
     [slicing]
-    enable = true
+    enable = false
     nssai-sst = 1
     nssai-sd = 66051
 
